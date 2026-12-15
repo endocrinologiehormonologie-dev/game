@@ -1,0 +1,16 @@
+# Godot 4 generated files
+.godot/
+*.import
+export_presets.cfg.bak
+
+# Build artifacts
+builds/*
+!builds/.gitkeep
+
+# Python
+__pycache__/
+*.pyc
+
+# OS
+.DS_Store
+Thumbs.db
