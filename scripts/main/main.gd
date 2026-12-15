@@ -68,7 +68,7 @@ func _spawn_player() -> void:
 	camera_rig = ThirdPersonCamera.new()
 	camera_rig.name = "CameraRig"
 	player.camera_rig = camera_rig
-	player.add_child(camera_rig)
+	add_child(camera_rig)
 	camera_rig.snap_to(player)
 	if rain.get_parent() != null:
 		rain.get_parent().remove_child(rain)

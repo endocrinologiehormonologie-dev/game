@@ -46,6 +46,11 @@ func _run() -> void:
 		await get_tree().physics_frame
 	Input.action_release("move_forward")
 	check("player_moves", player.global_position.distance_to(start_pos) > 1.0, "moved=%.2f" % player.global_position.distance_to(start_pos))
+	var cam: Camera3D = player.camera_rig.get_camera()
+	var move_dir: Vector3 = (player.global_position - start_pos).normalized()
+	var cam_offset: Vector3 = cam.global_position - player.global_position
+	check("camera_behind_player", cam_offset.dot(move_dir) < 0.0,
+		"offset_dot_move=%.2f" % cam_offset.dot(move_dir))
 
 	for i in range(30):
 		await get_tree().physics_frame
