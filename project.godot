@@ -1,0 +1,51 @@
+; Engine configuration file.
+config_version=5
+
+[application]
+
+config/name="PROJECT HORIZON - THE LOST WORLD"
+run/main_scene="res://scenes/main/main.tscn"
+config/features=PackedStringArray("4.3", "Forward Plus")
+config/icon="res://icon.svg"
+
+[audio]
+
+buses/default_bus_layout=""
+
+[autoload]
+
+Settings="*res://scripts/core/settings.gd"
+SaveSystem="*res://scripts/save_system/save_system.gd"
+AudioManager="*res://scripts/core/audio_manager.gd"
+InventorySystem="*res://scripts/inventory/inventory_system.gd"
+MissionManager="*res://scripts/missions/mission_manager.gd"
+TimeSystem="*res://scripts/time/time_system.gd"
+WeatherSystem="*res://scripts/weather/weather_system.gd"
+GameManager="*res://scripts/core/game_manager.gd"
+
+[display]
+
+window/size/viewport_width=1600
+window/size/viewport_height=900
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[layer_names]
+
+3d_physics/layer_1="world"
+3d_physics/layer_2="player"
+3d_physics/layer_3="vehicles"
+3d_physics/layer_4="npcs"
+3d_physics/layer_5="interact"
+3d_physics/layer_6="water"
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[rendering]
+
+anti_aliasing/quality/msaa_3d=2
+lights_and_shadows/directional_shadow/size=4096
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
+environment/defaults/default_clear_color=Color(0.12, 0.16, 0.2, 1)

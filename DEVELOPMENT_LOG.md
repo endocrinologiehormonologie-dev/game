@@ -54,11 +54,32 @@ Living log. One entry per development phase, updated as work completes.
   pause, settings (LOW/MEDIUM/ULTRA presets, sensitivity, FOV, volumes),
   inventory, map, journal, dialogue.
 
-## Phase 5 — QA
+## Phase 5 — QA (done)
 
-- Headless import clean; automated logic tests + in-engine integration test
-  (`tests/`), real output captured in the log below.
-- Known incomplete features are listed honestly at the bottom.
+Executed in this environment (Godot 4.3 headless, Debian 13):
+
+- `godot --headless --import` — clean; zero parse/compile errors.
+- `godot --headless --path . -s tests/run_tests.gd` — **49 logic checks, 0 failures**
+  (terrain determinism, layout/waypoint data, mission definitions, inventory,
+  save serialization + corruption handling, day/night math, weather profiles).
+- `godot --headless --path . res://tests/boot_test.tscn` — **39 integration
+  checks, 0 failures**. Real in-engine run: boots the full game, starts a New
+  Game, skips the intro, simulates input (movement, jump), damages/heals the
+  player, exercises inventory, counts spawned NPCs (8) / enemies (6) /
+  vehicles (3) / collectibles (35), kills an enemy and asserts mission credit,
+  advances time to night and back, forces weather to STORM, enters a vehicle,
+  drives it (12.8 km/h reached), completes a goto objective, runs dialogue,
+  saves + reloads, validates corrupt-save handling, opens map/inventory/
+  journal, pauses/unpauses.
+- Smoke run: `--quit-after 300` with **0 script errors**.
+- **Windows export executed**: `--export-release "Windows Desktop"` →
+  `builds/ProjectHorizon.exe` (89.6 MB, PCK embedded, x86_64).
+- **Linux export executed and the shipped binary was run**: 
+  `builds/ProjectHorizon.x86_64` boots clean (0 script errors) and passes both
+  test suites (49 + 39 checks) from the packaged build.
+- Bug found and fixed during QA: single-sided terrain trimesh collision made
+  the whole world non-solid (`backface_collision = true` on the terrain shape);
+  caught because the automated jump/movement checks failed against real physics.
 
 ## Known limitations (honest list)
 

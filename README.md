@@ -39,12 +39,15 @@ run_game.bat
 2. In Godot: **Editor → Manage Export Templates → Download and Install**.
 3. Then either use the editor UI (**Project → Export → Windows Desktop**) or:
 
-```bat
+```bash
 godot --headless --path . --export-release "Windows Desktop" builds/ProjectHorizon.exe
+godot --headless --path . --export-release "Linux Desktop"   builds/ProjectHorizon.x86_64
 ```
 
-`builds/ProjectHorizon.exe` (+ `.pck`) is the distributable game. No source
-editing required by players.
+`builds/ProjectHorizon.exe` (+ embedded `.pck`) is the distributable game —
+both presets are already configured in `export_presets.cfg`. No source editing
+required by players. The Linux export is how this project was verified
+end-to-end (the packaged binary was booted and passed the full test suite).
 
 ## Tests
 
