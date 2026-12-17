@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sahra City Driver — سائق مدينة الصحراء</title>
+<style>
+  :root { --hud-bg: rgba(20, 14, 8, 0.55); --gold: #e8b64c; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #20180f;
+    font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", sans-serif; }
+  #gl { width: 100vw; height: 100vh; display: block; }
+  .panel { position: fixed; color: #f5ead6; background: var(--hud-bg);
+    border: 1px solid rgba(232,182,76,.35); border-radius: 10px; padding: 8px 14px;
+    backdrop-filter: blur(3px); user-select: none; }
+  #speed { left: 14px; top: 14px; min-width: 110px; }
+  #speed .big { font-size: 30px; font-weight: 700; letter-spacing: 1px; }
+  #speed .lbl, .lbl { font-size: 11px; opacity: .75; letter-spacing: 2px; text-transform: uppercase; }
+  #timer { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; min-width: 190px; }
+  #timer .big { font-size: 30px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #timer .best { font-size: 12px; color: var(--gold); }
+  #cpanel { right: 14px; top: 14px; text-align: right; }
+  #cpanel .big { font-size: 24px; font-weight: 700; }
+  #arrow { display: inline-block; font-size: 22px; color: var(--gold); transition: transform .08s linear; }
+  #hint { left: 14px; bottom: 14px; font-size: 12px; line-height: 1.5; opacity: .9; }
+  #mapbox { right: 14px; bottom: 14px; padding: 6px; }
+  #map { display: block; border-radius: 6px; }
+  #msg { left: 50%; top: 26%; transform: translateX(-50%); font-size: 26px; font-weight: 700;
+    color: var(--gold); text-shadow: 0 2px 8px rgba(0,0,0,.6); opacity: 0; transition: opacity .3s; }
+  #mode-tag { left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; letter-spacing: 2px; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(24, 16, 8, 0.82); color: #f5ead6; z-index: 10; }
+  .card { max-width: 560px; text-align: center; padding: 34px 40px; border: 1px solid rgba(232,182,76,.45);
+    border-radius: 14px; background: rgba(15, 10, 5, .6); }
+  .card h1 { margin: 0 0 4px; font-size: 34px; color: var(--gold); }
+  .card h2 { margin: 0 0 18px; font-size: 18px; font-weight: 400; opacity: .85; }
+  .card p { font-size: 13px; line-height: 1.7; opacity: .85; }
+  .card table { margin: 10px auto 18px; font-size: 13px; border-collapse: collapse; }
+  .card td { padding: 2px 12px; text-align: left; }
+  .card td.k { color: var(--gold); font-weight: 600; text-align: right; }
+  .card button { font: inherit; font-size: 15px; margin: 4px 6px; padding: 9px 22px; cursor: pointer;
+    color: #1c1206; background: var(--gold); border: 0; border-radius: 8px; font-weight: 700; }
+  .card button.ghost { background: transparent; color: #f5ead6; border: 1px solid rgba(232,182,76,.5); }
+  #nogl { display: none; }
+  kbd { background: rgba(232,182,76,.15); border: 1px solid rgba(232,182,76,.4); border-radius: 4px; padding: 0 5px; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="speed" class="panel"><div class="big"><span id="kmh">0</span> <span style="font-size:14px">km/h</span></div><div class="lbl">Speed · السرعة</div></div>
+<div id="timer" class="panel"><div class="big" id="clock">00:00.0</div><div class="lbl">Time trial · الوقت</div><div class="best" id="best">Best — —</div></div>
+<div id="cpanel" class="panel"><div class="big"><span id="cnum">0</span>/<span id="ctot">8</span> <span id="arrow">▲</span></div><div class="lbl">Checkpoint · نقطة تفتيش</div><div class="lbl" id="km">0.0 km</div></div>
+<div id="hint" class="panel"><kbd>W A S D</kbd> drive · <kbd>Space</kbd> handbrake · <kbd>C</kbd> camera · <kbd>R</kbd> reset · <kbd>T</kbd> mode · <kbd>Esc</kbd> menu</div>
+<div id="mapbox" class="panel"><canvas id="map" width="170" height="170"></canvas></div>
+<div id="msg"></div>
+<div id="mode-tag" class="panel">TIME TRIAL · حلقة الزمن</div>
+
+<div id="start" class="overlay"><div class="card">
+  <h1>SAHRA CITY DRIVER</h1>
+  <h2>سائق مدينة الصحراء — desert medina drive</h2>
+  <p>Drive through the walled desert city of Sahra: souk streets, a golden mosque,
+     palm courtyards and ring-road traffic. Pass the checkpoints in order and set a best lap.</p>
+  <table>
+    <tr><td class="k">W / S</td><td>accelerate / brake &amp; reverse</td></tr>
+    <tr><td class="k">A / D</td><td>steer</td></tr>
+    <tr><td class="k">Space</td><td>handbrake (drift)</td></tr>
+    <tr><td class="k">C</td><td>camera: chase / hood / orbit</td></tr>
+    <tr><td class="k">R</td><td>reset car to the road</td></tr>
+    <tr><td class="k">T</td><td>time trial ⇄ free roam</td></tr>
+    <tr><td class="k">Esc</td><td>pause menu</td></tr>
+  </table>
+  <button id="btn-start">DRIVE — انطلق</button>
+</div></div>
+
+<div id="menu" class="overlay" style="display:none"><div class="card">
+  <h1>PAUSED</h1><h2>قائمة</h2>
+  <button id="btn-resume">Resume</button>
+  <button id="btn-restart" class="ghost">Restart trial</button>
+  <button id="btn-mode" class="ghost">Mode: Time trial</button>
+  <button id="btn-mute" class="ghost">Sound: on</button>
+  <p style="margin-top:16px">Esc to resume · progress and best lap are saved locally.</p>
+</div></div>
+
+<div id="nogl" class="overlay"><div class="card">
+  <h1>WebGL 2 unavailable</h1>
+  <p>Enable hardware acceleration in your browser settings and refresh this page.</p>
+</div></div>
+
+<script>
+'use strict';
+// ============================================================ math
+function norm3(v){ const l=Math.hypot(v[0],v[1],v[2])||1; return [v[0]/l,v[1]/l,v[2]/l]; }
+function perspective(fov, aspect, near, far){
+  const f = 1/Math.tan(fov/2), nf = 1/(near-far);
+  return new Float32Array([f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0]);
+}
+function lookAt(eye, c, up){
+  let z = norm3([eye[0]-c[0], eye[1]-c[1], eye[2]-c[2]]);
+  let x = norm3([up[1]*z[2]-up[2]*z[1], up[2]*z[0]-up[0]*z[2], up[0]*z[1]-up[1]*z[0]]);
+  let y = [z[1]*x[2]-z[2]*x[1], z[2]*x[0]-z[0]*x[2], z[0]*x[1]-z[1]*x[0]];
+  return new Float32Array([
+    x[0],y[0],z[0],0, x[1],y[1],z[1],0, x[2],y[2],z[2],0,
+    -(x[0]*eye[0]+x[1]*eye[1]+x[2]*eye[2]),
+    -(y[0]*eye[0]+y[1]*eye[1]+y[2]*eye[2]),
+    -(z[0]*eye[0]+z[1]*eye[1]+z[2]*eye[2]), 1]);
+}
+function modelMat(x, y, z, yaw){
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  return new Float32Array([c,0,-s,0, 0,1,0,0, s,0,c,0, x,y,z,1]);
+}
+
+// ============================================================ gl setup
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', { antialias: true });
+if (!gl) { document.getElementById('nogl').style.display = 'flex'; throw new Error('no webgl2'); }
+
+const VS = `#version 300 es
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNormal;
+layout(location=2) in vec3 aColor;
+uniform mat4 uProj, uView, uModel;
+out vec3 vColor; out vec3 vNormal; out vec3 vWorld;
+void main(){
+  vec4 w = uModel * vec4(aPos, 1.0);
+  vWorld = w.xyz;
+  vNormal = mat3(uModel) * aNormal;
+  vColor = aColor;
+  gl_Position = uProj * uView * w;
+}`;
+const FS = `#version 300 es
+precision mediump float;
+in vec3 vColor; in vec3 vNormal; in vec3 vWorld;
+uniform vec3 uSunDir, uCamPos, uFog, uTint;
+uniform float uFogDensity, uEmissive;
+out vec4 frag;
+void main(){
+  vec3 col = vColor * uTint;
+  if (uEmissive > 0.001) { frag = vec4(col, 1.0); return; }
+  vec3 n = normalize(vNormal);
+  float diff = max(dot(n, uSunDir), 0.0);
+  vec3 lit = col * (0.5 + 0.6 * diff);
+  vec3 v = normalize(uCamPos - vWorld);
+  vec3 h = normalize(v + uSunDir);
+  lit += vec3(1.0, 0.9, 0.7) * pow(max(dot(n, h), 0.0), 24.0) * 0.25;
+  float d = length(uCamPos - vWorld);
+  float f = 1.0 - exp(-pow(d * uFogDensity, 1.5));
+  frag = vec4(mix(lit, uFog, clamp(f, 0.0, 1.0)), 1.0);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+const prog = gl.createProgram();
+gl.attachShader(prog, compile(gl.VERTEX_SHADER, VS));
+gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, FS));
+gl.linkProgram(prog);
+if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+gl.useProgram(prog);
+const U = {};
+for (const n of ['uProj','uView','uModel','uSunDir','uCamPos','uFog','uTint','uFogDensity','uEmissive'])
+  U[n] = gl.getUniformLocation(prog, n);
+
+gl.enable(gl.DEPTH_TEST);
+gl.disable(gl.CULL_FACE);
+gl.clearColor(0.87, 0.78, 0.64, 1);
+const SUN = norm3([0.45, 0.75, 0.3]);
+const FOG = [0.87, 0.78, 0.64];
+
+// ============================================================ mesh builder
+const VERTS = [];
+function pushVert(p, n, c){ VERTS.push(p[0],p[1],p[2], n[0],n[1],n[2], c[0],c[1],c[2]); }
+function tri(a, b, c, n, col){ pushVert(a,n,col); pushVert(b,n,col); pushVert(c,n,col); }
+function quad(a, b, c, d, n, col){ tri(a,b,c,n,col); tri(a,c,d,n,col); }
+function rotXZ(p, cx, cz, s, c){
+  const x = p[0]-cx, z = p[2]-cz;
+  return [cx + x*c + z*s, p[1], cz - x*s + z*c];
+}
+function box(cx, cy, cz, sx, sy, sz, col, yaw){
+  yaw = yaw || 0;
+  const s = Math.sin(yaw), c = Math.cos(yaw);
+  const P = (lx, ly, lz) => rotXZ([cx+lx, cy+ly, cz+lz], cx, cz, s, c);
+  const N = (nx, ny, nz) => [nx*c + nz*s, ny, -nx*s + nz*c];
+  const hx=sx/2, hy=sy/2, hz=sz/2;
+  quad(P(-hx,-hy,hz), P(hx,-hy,hz), P(hx,hy,hz), P(-hx,hy,hz), N(0,0,1), col);
+  quad(P(hx,-hy,-hz), P(-hx,-hy,-hz), P(-hx,hy,-hz), P(hx,hy,-hz), N(0,0,-1), col);
+  quad(P(hx,-hy,hz), P(hx,-hy,-hz), P(hx,hy,-hz), P(hx,hy,hz), N(1,0,0), col);
+  quad(P(-hx,-hy,-hz), P(-hx,-hy,hz), P(-hx,hy,hz), P(-hx,hy,-hz), N(-1,0,0), col);
+  quad(P(-hx,hy,hz), P(hx,hy,hz), P(hx,hy,-hz), P(-hx,hy,-hz), N(0,1,0), col);
+  quad(P(-hx,-hy,-hz), P(hx,-hy,-hz), P(hx,-hy,hz), P(-hx,-hy,hz), N(0,-1,0), col);
+}
+function dome(cx, cy, cz, r, col){
+  const R = 14, S = 20;
+  for (let i = 0; i < R; i++){
+    const a0 = i/R * Math.PI/2, a1 = (i+1)/R * Math.PI/2;
+    for (let j = 0; j < S; j++){
+      const b0 = j/S*2*Math.PI, b1 = (j+1)/S*2*Math.PI;
+      const pt = (a, b) => [cx + r*Math.cos(a)*Math.cos(b), cy + r*Math.sin(a), cz + r*Math.cos(a)*Math.sin(b)];
+      const nrm = (a, b) => [Math.cos(a)*Math.cos(b), Math.sin(a), Math.cos(a)*Math.sin(b)];
+      const p00=pt(a0,b0), p01=pt(a0,b1), p10=pt(a1,b0), p11=pt(a1,b1);
+      const n=nrm((a0+a1)/2,(b0+b1)/2);
+      tri(p00,p01,p11,n,col); tri(p00,p11,p10,n,col);
+    }
+  }
+}
+function frond(cx, cy, cz, yaw, len, col){
+  const tip = [cx + Math.sin(yaw)*len, cy - len*0.45, cz + Math.cos(yaw)*len];
+  const side = [Math.cos(yaw)*0.35, 0, -Math.sin(yaw)*0.35];
+  const base = [cx, cy, cz];
+  const n = [Math.cos(yaw), 0.7, -Math.sin(yaw)];
+  quad(base, [base[0]+side[0],base[1],base[2]+side[2]], [tip[0]+side[0],tip[1],tip[2]+side[2]], tip, norm3(n), col);
+}
+function palm(x, z, scale){
+  const h = (5.5 + Math.random()*3) * scale;
+  const trunkC = [0.45, 0.34, 0.22];
+  box(x, h/2, z, 0.45*scale, h, 0.45*scale, trunkC, Math.random()*0.2);
+  const top = h;
+  for (let i = 0; i < 8; i++){
+    const yaw = i/8 * Math.PI*2 + Math.random()*0.4;
+    frond(x, top, z, yaw, (2.6 + Math.random()*1.2)*scale, [0.22+Math.random()*0.1, 0.42+Math.random()*0.12, 0.16]);
+  }
+}
+
+// ============================================================ city generation
+const GRID = 9, CELL = 80, ROAD = 16, BLOCK = 64, HALF = (GRID*CELL+ROAD)/2; // 368
+const streetC = i => -HALF + ROAD/2 + i*CELL;
+const blockA  = i => -HALF + ROAD + i*CELL;
+const COLLIDERS = []; // {x,z,hw,hd}
+
+const PAL = [
+  [0.93,0.87,0.74],[0.89,0.80,0.63],[0.85,0.72,0.55],
+  [0.90,0.84,0.70],[0.80,0.66,0.50],[0.94,0.90,0.82]
+];
+const ASPHALT = [0.24,0.22,0.21], LINE = [0.85,0.83,0.78], WALK = [0.82,0.76,0.66];
+const SAND = [0.87,0.76,0.58];
+
+function addBuilding(x, z, w, d, h, col){
+  box(x, h/2, z, w, h, d, col);
+  box(x, h+0.35, z, w+0.5, 0.7, d+0.5, col); // parapet
+  COLLIDERS.push({x, z, hw: w/2+0.25, hd: d/2+0.25});
+  const win = [0.16, 0.19, 0.26], off = 0.05;
+  for (let y = 2.4; y < h - 1.6; y += 3.4){
+    for (let t = -w/2 + 1.6; t <= w/2 - 1.6; t += 3.2){
+      box(x + t, y, z + d/2 + off, 1.4, 1.9, 0.12, win);
+      box(x + t, y, z - d/2 - off, 1.4, 1.9, 0.12, win);
+    }
+    for (let t = -d/2 + 1.6; t <= d/2 - 1.6; t += 3.2){
+      box(x + w/2 + off, y, z + t, 0.12, 1.9, 1.4, win);
+      box(x - w/2 - off, y, z + t, 0.12, 1.9, 1.4, win);
+    }
+  }
+  const door = [0.3, 0.16, 0.1];
+  box(x, 1.6, z + d/2 + 0.05, 2.4, 3.2, 0.12, door);
+  if (Math.random() < 0.4){
+    const awn = PAL[(Math.random()*PAL.length)|0];
+    box(x, 3.6, z + d/2 + 0.8, 3.2, 0.15, 1.7, awn);
+  }
+}
+
+function soukStalls(bx, bz){
+  const x0 = blockA(bx), z0 = blockA(bz);
+  const cols = [[0.78,0.25,0.2],[0.2,0.55,0.3],[0.85,0.55,0.15],[0.5,0.3,0.6],[0.85,0.7,0.2]];
+  for (let i = 0; i < 8; i++){
+    const side = i % 4;
+    const t = (Math.floor(i/4) - 0.5) * 40;
+    let x = x0 + BLOCK/2, z = z0 + BLOCK/2, yaw = 0;
+    if (side === 0){ x += t; z = z0 + 4; }
+    if (side === 1){ x += t; z = z0 + BLOCK - 4; }
+    if (side === 2){ z += t; x = x0 + 4; yaw = Math.PI/2; }
+    if (side === 3){ z += t; x = x0 + BLOCK - 4; yaw = Math.PI/2; }
+    box(x, 1.1, z, 4.5, 2.2, 2.5, [0.7,0.6,0.45], yaw);
+    box(x, 2.45, z, 5.2, 0.2, 3.2, cols[(Math.random()*cols.length)|0], yaw);
+    COLLIDERS.push({x, z, hw: 2.6, hd: 1.8});
+  }
+}
+
+function park(bx, bz){
+  const cx = blockA(bx) + BLOCK/2, cz = blockA(bz) + BLOCK/2;
+  box(cx, 0.04, cz, BLOCK-8, 0.08, BLOCK-8, [0.55,0.62,0.38]);
+  box(cx, 0.5, cz, 7, 1, 7, [0.8,0.74,0.62]);
+  dome(cx, 1, cz, 3, [0.5,0.72,0.85]);
+  COLLIDERS.push({x:cx, z:cz, hw:3.5, hd:3.5});
+  for (let i = 0; i < 10; i++){
+    const px = cx + (Math.random()-0.5)*(BLOCK-16), pz = cz + (Math.random()-0.5)*(BLOCK-16);
+    if (Math.hypot(px-cx, pz-cz) > 6) palm(px, pz, 1);
+  }
+}
+
+function mosque(bx, bz){
+  const cx = blockA(bx) + BLOCK/2, cz = blockA(bz) + BLOCK/2;
+  const cream = [0.95, 0.92, 0.83], gold = [0.85, 0.65, 0.25];
+  box(cx, 6, cz, 44, 12, 44, cream);
+  box(cx, 12.4, cz, 45, 0.8, 45, cream);
+  COLLIDERS.push({x:cx, z:cz, hw:22.5, hd:22.5});
+  dome(cx, 12.8, cz, 13, gold);
+  box(cx, 12.5, cz, 8, 3, 8, cream);
+  dome(cx, 15.6, cz, 5.5, gold);
+  for (const [mx, mz] of [[-20,-20],[20,-20],[-20,20],[20,20]]){
+    box(cx+mx, 24, cz+mz, 3.4, 48, 3.4, cream);
+    dome(cx+mx, 48.4, cz+mz, 2.6, gold);
+    COLLIDERS.push({x:cx+mx, z:cz+mz, hw:2, hd:2});
+  }
+  box(cx, 3, cz+22.2, 6, 6, 0.5, [0.4,0.25,0.15]);
+  for (let i = 0; i < 6; i++) palm(cx-16+i*6.4, cz+30, 1.1);
+}
+
+// ground
+quad([-1600,0,-1600],[1600,0,-1600],[1600,0,1600],[-1600,0,1600],[0,1,0], SAND);
+// roads + markings + sidewalks
+for (let i = 0; i <= GRID; i++){
+  const c = streetC(i);
+  quad([-HALF,0.03,c-ROAD/2],[HALF,0.03,c-ROAD/2],[HALF,0.03,c+ROAD/2],[-HALF,0.03,c+ROAD/2],[0,1,0], ASPHALT);
+  quad([c-ROAD/2,0.03,-HALF],[c+ROAD/2,0.03,-HALF],[c+ROAD/2,0.03,HALF],[c-ROAD/2,0.03,HALF],[0,1,0], ASPHALT);
+  for (let t = -HALF + 4; t < HALF; t += 9){
+    quad([t,0.05,c-0.15],[t+4,0.05,c-0.15],[t+4,0.05,c+0.15],[t,0.05,c+0.15],[0,1,0], LINE);
+    quad([c-0.15,0.05,t],[c+0.15,0.05,t],[c+0.15,0.05,t+4],[c-0.15,0.05,t+4],[0,1,0], LINE);
+  }
+}
+const parkBlocks = new Set();
+while (parkBlocks.size < 3){
+  const bx = (Math.random()*GRID)|0, bz = (Math.random()*GRID)|0;
+  if (!(bx === 4 && bz === 4)) parkBlocks.add(bx*10 + bz);
+}
+for (let bx = 0; bx < GRID; bx++){
+  for (let bz = 0; bz < GRID; bz++){
+    const x0 = blockA(bx), z0 = blockA(bz), cx = x0+BLOCK/2, cz = z0+BLOCK/2;
+    for (const [wx, wz, ww, wd] of [[cx, z0+1.5, BLOCK, 3],[cx, z0+BLOCK-1.5, BLOCK, 3],[x0+1.5, cz, 3, BLOCK],[x0+BLOCK-1.5, cz, 3, BLOCK]])
+      box(wx, 0.07, wz, ww, 0.14, wd, WALK);
+    const id = bx*10 + bz;
+    if (bx === 4 && bz === 4) { mosque(bx, bz); continue; }
+    if ((bx === 3 || bx === 5) && (bz === 3 || bz === 5)) { soukStalls(bx, bz); continue; }
+    if (parkBlocks.has(id)) { park(bx, bz); continue; }
+    const centerBoost = 1 + 0.9 * (1 - Math.hypot(bx-4, bz-4)/6);
+    for (let lx = 0; lx < 2; lx++){
+      for (let lz = 0; lz < 2; lz++){
+        if (Math.random() < 0.22){
+          const px = x0 + 16 + lx*32, pz = z0 + 16 + lz*32;
+          box(px, 0.9, pz, 24, 1.8, 24, WALK);
+          palm(px - 8, pz - 8, 1); palm(px + 8, pz + 8, 1.1);
+          continue;
+        }
+        const w = 16 + Math.random()*9, d = 16 + Math.random()*9;
+        const px = x0 + 16 + lx*32 + (Math.random()-0.5)*3;
+        const pz = z0 + 16 + lz*32 + (Math.random()-0.5)*3;
+        const h = (8 + Math.random()*13) * centerBoost;
+        addBuilding(px, pz, w, d, h, PAL[(Math.random()*PAL.length)|0]);
+      }
+    }
+  }
+}
+// desert outskirts: palms + rocks
+for (let i = 0; i < 130; i++){
+  const a = Math.random()*Math.PI*2, r = HALF + 30 + Math.random()*480;
+  const x = Math.cos(a)*r, z = Math.sin(a)*r;
+  if (Math.random() < 0.6) palm(x, z, 1 + Math.random()*0.4);
+  else box(x, 0.4 + Math.random(), z, 1+Math.random()*2, 1+Math.random()*2, 1+Math.random()*2, [0.6,0.52,0.4], Math.random()*3);
+}
+
+// upload static world mesh
+const worldCount = VERTS.length / 9;
+function makeVAO(verts){
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+  const S = 36;
+  gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
+  gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 12);
+  gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, S, 24);
+  gl.bindVertexArray(null);
+  return { vao, count: verts.length / 9 };
+}
+const worldMesh = makeVAO(VERTS);
+VERTS.length = 0;
+
+// dynamic meshes: build in an isolated vertex list, then restore the (already
+// consumed) world list
+function buildMesh(builder){
+  const save = VERTS.splice(0, VERTS.length);
+  builder();
+  const out = makeVAO(VERTS);
+  VERTS.length = 0;
+  if (save.length) VERTS.push(...save);
+  return out;
+}
+function buildCar(bodyCol){
+  return buildMesh(() => {
+    box(0, 0.55, 0, 1.9, 0.65, 4.2, bodyCol);
+    box(0, 1.15, -0.25, 1.7, 0.55, 2.1, bodyCol);
+    box(0, 1.18, -0.24, 1.72, 0.42, 2.0, [0.15,0.2,0.28]);
+    for (const [wx, wz] of [[0.95,1.35],[-0.95,1.35],[0.95,-1.35],[-0.95,-1.35]])
+      box(wx, 0.34, wz, 0.32, 0.68, 0.68, [0.1,0.1,0.1]);
+    box(0.6, 0.55, 2.12, 0.45, 0.25, 0.1, [1,0.95,0.7]);
+    box(-0.6, 0.55, 2.12, 0.45, 0.25, 0.1, [1,0.95,0.7]);
+    box(0.6, 0.55, -2.12, 0.45, 0.22, 0.1, [0.8,0.15,0.1]);
+    box(-0.6, 0.55, -2.12, 0.45, 0.22, 0.1, [0.8,0.15,0.1]);
+  });
+}
+const playerMesh = buildCar([0.75, 0.16, 0.12]);
+const trafficMeshes = [];
+for (let i = 0; i < 14; i++){
+  const c = [[0.2,0.35,0.6],[0.85,0.8,0.7],[0.25,0.25,0.28],[0.6,0.6,0.62],[0.5,0.2,0.15],[0.25,0.45,0.3]][i % 6];
+  trafficMeshes.push(buildCar(c));
+}
+const gateMesh = buildMesh(() => {
+  box(-6.5, 3, 0, 0.9, 6, 0.9, [1,1,1]);
+  box(6.5, 3, 0, 0.9, 6, 0.9, [1,1,1]);
+  box(0, 6.3, 0, 14, 0.7, 0.7, [1,1,1]);
+});
+
+// ============================================================ game state
+const SPAWN = { x: streetC(5), z: streetC(0), h: 0 };
+const car = { x: SPAWN.x, z: SPAWN.z, h: 0, vx: 0, vz: 0 };
+const CP_LIST = [[5,7],[2,7],[2,4],[4,2],[7,2],[8,5],[6,8],[5,5]].map(([i,j]) => ({
+  x: streetC(i), z: streetC(j)
+}));
+for (let k = 0; k < CP_LIST.length; k++){
+  const prev = CP_LIST[(k - 1 + CP_LIST.length) % CP_LIST.length];
+  CP_LIST[k].yaw = Math.atan2(CP_LIST[k].x - prev.x, CP_LIST[k].z - prev.z);
+}
+let cpIndex = 0, laps = 0, lapStart = null, kmDriven = 0;
+let timeTrial = true, camMode = 0, paused = true, muted = false;
+let best = null;
+try { best = parseFloat(localStorage.getItem('sahra-best')) || null; } catch (e) {}
+
+const traffic = [];
+for (let i = 0; i < 14; i++){
+  const vertical = Math.random() < 0.5;
+  const line = streetC(1 + ((Math.random() * (GRID - 1)) | 0));
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  const speed = 8 + Math.random() * 7;
+  traffic.push({
+    vertical, line, dir, speed,
+    p: -HALF + Math.random() * HALF * 2,
+    h: vertical ? (dir > 0 ? 0 : Math.PI) : (dir > 0 ? Math.PI/2 : -Math.PI/2),
+    mesh: trafficMeshes[i]
+  });
+}
+function trafficPos(t){
+  const right = Math.cos(t.h), rz = -Math.sin(t.h);
+  if (t.vertical) return { x: t.line + right * 3.2, z: t.p };
+  return { x: t.p, z: t.line + rz * 3.2 };
+}
+
+// ============================================================ input
+const keys = {};
+addEventListener('keydown', e => {
+  if (['KeyW','KeyA','KeyS','KeyD','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
+  keys[e.code] = true;
+  if (e.code === 'Escape') togglePause();
+  if (paused) return;
+  if (e.code === 'KeyC') camMode = (camMode + 1) % 3;
+  if (e.code === 'KeyR') resetCar();
+  if (e.code === 'KeyT') setMode(!timeTrial);
+  if (e.code === 'KeyM') toggleMute();
+  ensureAudio();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+
+function resetCar(){
+  let bi = 0, bd = 1e9;
+  for (let i = 0; i <= GRID; i++){
+    const dv = Math.abs(car.x - streetC(i)); if (dv < bd){ bd = dv; bi = i; }
+  }
+  car.x = streetC(bi); car.vx = 0; car.vz = 0; car.h = Math.abs(car.z) < HALF ? car.h : 0;
+}
+function setMode(tt){
+  timeTrial = tt;
+  document.getElementById('mode-tag').textContent = tt ? 'TIME TRIAL · حلقة الزمن' : 'FREE ROAM · جولة حرة';
+  document.getElementById('btn-mode').textContent = 'Mode: ' + (tt ? 'Time trial' : 'Free roam');
+  if (tt) restartTrial();
+  else flashMsg('FREE ROAM — جولة حرة');
+}
+function restartTrial(){
+  cpIndex = 0; lapStart = performance.now();
+  car.x = SPAWN.x; car.z = SPAWN.z; car.h = SPAWN.h; car.vx = 0; car.vz = 0;
+  flashMsg('GO! — انطلق');
+}
+function togglePause(){
+  paused = !paused;
+  document.getElementById('menu').style.display = paused ? 'flex' : 'none';
+  if (!paused) lapStart = performance.now() - (lapElapsed || 0);
+  if (paused && audio && audio.ctx && audio.ctx.state === 'running') audio.gain.gain.value = 0;
+}
+document.getElementById('btn-resume').onclick = () => togglePause();
+document.getElementById('btn-restart').onclick = () => { togglePause(); if (timeTrial) restartTrial(); };
+document.getElementById('btn-mode').onclick = () => setMode(!timeTrial);
+document.getElementById('btn-mute').onclick = () => toggleMute();
+document.getElementById('btn-start').onclick = () => {
+  document.getElementById('start').style.display = 'none';
+  paused = false; lapStart = performance.now(); ensureAudio();
+};
+
+// ============================================================ audio
+let audio = null;
+function ensureAudio(){
+  if (audio || muted) return;
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 60;
+    const osc2 = ctx.createOscillator(); osc2.type = 'square'; osc2.frequency.value = 90;
+    const filt = ctx.createBiquadFilter(); filt.type = 'lowpass'; filt.frequency.value = 400;
+    const gain = ctx.createGain(); gain.gain.value = 0;
+    osc.connect(filt); osc2.connect(filt); filt.connect(gain); gain.connect(ctx.destination);
+    osc.start(); osc2.start();
+    audio = { ctx, osc, osc2, gain };
+  } catch (e) { audio = null; }
+}
+function toggleMute(){
+  muted = !muted;
+  document.getElementById('btn-mute').textContent = 'Sound: ' + (muted ? 'off' : 'on');
+}
+
+// ============================================================ physics
+function physics(dt){
+  const fwd = [Math.sin(car.h), Math.cos(car.h)];
+  const right = [fwd[1], -fwd[0]];
+  const throttle = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const steer = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const fSpeed = car.vx * fwd[0] + car.vz * fwd[1];
+
+  const accel = 15, brake = 30, maxF = 42, maxR = -10;
+  if (throttle > 0 && fSpeed < maxF){ car.vx += fwd[0]*accel*dt; car.vz += fwd[1]*accel*dt; }
+  if (throttle < 0){
+    if (fSpeed > 0.5){ car.vx -= fwd[0]*brake*dt; car.vz -= fwd[1]*brake*dt; }
+    else if (fSpeed > maxR){ car.vx -= fwd[0]*accel*0.6*dt; car.vz -= fwd[1]*accel*0.6*dt; }
+  }
+  const drag = 0.35 + (throttle === 0 ? 0.9 : 0);
+  car.vx -= car.vx * drag * dt; car.vz -= car.vz * drag * dt;
+
+  const speed = Math.hypot(car.vx, car.vz);
+  const steerRate = 2.4 / (1 + speed * 0.045);
+  const hb = keys.Space ? 1 : 0;
+  if (speed > 0.5) car.h += steer * steerRate * dt * (hb ? 1.6 : 1) * Math.sign(fSpeed || 1) * Math.min(1, speed/6);
+
+  const grip = hb ? 1.4 : 7;
+  const lat = car.vx * right[0] + car.vz * right[1];
+  const latKeep = lat * Math.max(0, 1 - grip * dt);
+  const fKeep = car.vx * fwd[0] + car.vz * fwd[1];
+  car.vx = fwd[0]*fKeep + right[0]*latKeep;
+  car.vz = fwd[1]*fKeep + right[1]*latKeep;
+
+  car.x += car.vx * dt; car.z += car.vz * dt;
+
+  const R = 1.5;
+  for (const c of COLLIDERS){
+    const dx = car.x - c.x, dz = car.z - c.z;
+    if (Math.abs(dx) > c.hw + R || Math.abs(dz) > c.hd + R) continue;
+    const px = c.hw + R - Math.abs(dx), pz = c.hd + R - Math.abs(dz);
+    if (px < pz){
+      const s = Math.sign(dx) || 1;
+      car.x = c.x + s * (c.hw + R);
+      if (car.vx * s < 0){ car.vx *= -0.25; car.vz *= 0.6; }
+    } else {
+      const s = Math.sign(dz) || 1;
+      car.z = c.z + s * (c.hd + R);
+      if (car.vz * s < 0){ car.vz *= -0.25; car.vx *= 0.6; }
+    }
+  }
+  const B = 900;
+  car.x = Math.max(-B, Math.min(B, car.x));
+  car.z = Math.max(-B, Math.min(B, car.z));
+
+  kmDriven += Math.hypot(car.vx, car.vz) * dt / 1000;
+  for (const t of traffic){
+    t.p += t.dir * t.speed * dt;
+    if (t.p > HALF + 8) t.p = -HALF - 8;
+    if (t.p < -HALF - 8) t.p = HALF + 8;
+    const tp = trafficPos(t);
+    const dx = car.x - tp.x, dz = car.z - tp.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 3.4 && d > 0.01){
+      car.x = tp.x + dx/d * 3.4; car.z = tp.z + dz/d * 3.4;
+      car.vx *= 0.4; car.vz *= 0.4;
+    }
+  }
+
+  if (timeTrial && lapStart !== null){
+    const cp = CP_LIST[cpIndex];
+    if (Math.hypot(car.x - cp.x, car.z - cp.z) < 10){
+      cpIndex++;
+      if (cpIndex >= CP_LIST.length){
+        const t = (performance.now() - lapStart) / 1000;
+        laps++;
+        if (best === null || t < best){ best = t; try { localStorage.setItem('sahra-best', String(best)); } catch (e) {} }
+        flashMsg('LAP ' + laps + ' — ' + fmtTime(t) + (t === best ? ' ★ BEST' : ''));
+        cpIndex = 0; lapStart = performance.now();
+      } else flashMsg('Checkpoint ' + cpIndex + '/' + CP_LIST.length);
+    }
+  }
+}
+
+// ============================================================ camera
+const cam = { x: SPAWN.x, y: 5, z: SPAWN.z - 10 };
+function updateCamera(dt){
+  const fwd = [Math.sin(car.h), Math.cos(car.h)];
+  const speed = Math.hypot(car.vx, car.vz);
+  let target, look;
+  if (camMode === 0){
+    const back = 8.5 + speed * 0.08;
+    target = [car.x - fwd[0]*back, 4.4 + speed*0.02, car.z - fwd[1]*back];
+    look = [car.x + fwd[0]*5, 1.6, car.z + fwd[1]*5];
+  } else if (camMode === 1){
+    target = [car.x + fwd[0]*0.4, 1.45, car.z + fwd[1]*0.4];
+    look = [car.x + fwd[0]*12, 1.4, car.z + fwd[1]*12];
+  } else {
+    target = [car.x - fwd[0]*20, 34, car.z - fwd[1]*20];
+    look = [car.x, 1, car.z];
+  }
+  const k = 1 - Math.exp(-8 * dt);
+  cam.x += (target[0] - cam.x) * k; cam.y += (target[1] - cam.y) * k; cam.z += (target[2] - cam.z) * k;
+  return look;
+}
+
+// ============================================================ hud + minimap
+const mapC = document.getElementById('map').getContext('2d');
+const mapBase = document.createElement('canvas'); mapBase.width = 170; mapBase.height = 170;
+(function renderMapBase(){
+  const c = mapBase.getContext('2d'), S = 170 / (HALF * 2 + 40), o = v => (v + HALF + 20) * S;
+  c.fillStyle = '#c8b088'; c.fillRect(0, 0, 170, 170);
+  c.fillStyle = '#6b625a';
+  for (let i = 0; i <= GRID; i++){
+    const p = o(streetC(i));
+    c.fillRect(o(-HALF), p - ROAD/2*S, HALF*2*S, ROAD*S);
+    c.fillRect(p - ROAD/2*S, o(-HALF), ROAD*S, HALF*2*S);
+  }
+  c.fillStyle = '#a08b66';
+  for (let bx = 0; bx < GRID; bx++) for (let bz = 0; bz < GRID; bz++)
+    c.fillRect(o(blockA(bx)), o(blockA(bz)), BLOCK*S, BLOCK*S);
+  c.fillStyle = '#d4a53c';
+  c.fillRect(o(blockA(4)+8), o(blockA(4)+8), 48*S, 48*S);
+})();
+function drawMap(){
+  const S = 170 / (HALF * 2 + 40), o = v => (v + HALF + 20) * S;
+  mapC.drawImage(mapBase, 0, 0);
+  mapC.fillStyle = '#888';
+  for (const t of traffic){
+    const p = trafficPos(t);
+    mapC.fillRect(o(p.x) - 1.5, o(p.z) - 1.5, 3, 3);
+  }
+  if (timeTrial){
+    const cp = CP_LIST[cpIndex];
+    mapC.fillStyle = '#e8b64c';
+    mapC.beginPath(); mapC.arc(o(cp.x), o(cp.z), 4, 0, 7); mapC.fill();
+  }
+  mapC.save();
+  mapC.translate(o(car.x), o(car.z));
+  mapC.rotate(Math.PI - car.h);
+  mapC.fillStyle = '#e0452e';
+  mapC.beginPath(); mapC.moveTo(0, -5); mapC.lineTo(3.4, 4); mapC.lineTo(-3.4, 4); mapC.closePath(); mapC.fill();
+  mapC.restore();
+}
+function fmtTime(t){
+  const m = Math.floor(t / 60), s = Math.floor(t % 60), d = Math.floor((t % 1) * 10);
+  return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + d;
+}
+let msgTimer = null;
+function flashMsg(txt){
+  const el = document.getElementById('msg');
+  el.textContent = txt; el.style.opacity = 1;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { el.style.opacity = 0; }, 1800);
+}
+let lapElapsed = 0;
+function updateHud(){
+  document.getElementById('kmh').textContent = Math.round(Math.hypot(car.vx, car.vz) * 3.6);
+  document.getElementById('km').textContent = kmDriven.toFixed(1) + ' km';
+  document.getElementById('ctot').textContent = CP_LIST.length;
+  if (timeTrial && lapStart !== null){
+    lapElapsed = (performance.now() - lapStart) / 1000;
+    document.getElementById('clock').textContent = fmtTime(lapElapsed);
+    document.getElementById('cnum').textContent = cpIndex;
+    const cp = CP_LIST[cpIndex];
+    let delta = Math.atan2(cp.x - car.x, cp.z - car.z) - car.h;
+    while (delta > Math.PI) delta -= Math.PI*2;
+    while (delta < -Math.PI) delta += Math.PI*2;
+    document.getElementById('arrow').style.transform = 'rotate(' + (-delta * 180 / Math.PI).toFixed(0) + 'deg)';
+  } else {
+    document.getElementById('clock').textContent = '--:--.-';
+    document.getElementById('cnum').textContent = '—';
+    document.getElementById('arrow').style.transform = 'rotate(0deg)';
+  }
+  document.getElementById('best').textContent = 'Best ' + (best === null ? '—' : fmtTime(best)) + ' · لفات ' + laps;
+  drawMap();
+  if (audio && !muted){
+    const sp = Math.hypot(car.vx, car.vz);
+    const g = paused ? 0 : 0.015 + Math.min(sp / 42, 1) * 0.05;
+    audio.gain.gain.value += (g - audio.gain.gain.value) * 0.15;
+    const f = 55 + sp * 5.5;
+    audio.osc.frequency.value = f; audio.osc2.frequency.value = f * 1.5;
+  } else if (audio) audio.gain.gain.value = 0;
+}
+
+// ============================================================ render
+function resize(){
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = Math.floor(canvas.clientWidth * dpr), h = Math.floor(canvas.clientHeight * dpr);
+  if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+}
+function draw(mesh, model, tint, emissive){
+  gl.uniformMatrix4fv(U.uModel, false, model);
+  gl.uniform3fv(U.uTint, tint || [1,1,1]);
+  gl.uniform1f(U.uEmissive, emissive || 0);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+}
+let last = performance.now();
+function frame(now){
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (!paused) physics(dt);
+  const look = updateCamera(dt);
+  resize();
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix4fv(U.uProj, false, perspective(1.15, canvas.width / canvas.height, 0.3, 2200));
+  gl.uniformMatrix4fv(U.uView, false, lookAt([cam.x, cam.y, cam.z], look, [0, 1, 0]));
+  gl.uniform3fv(U.uSunDir, SUN);
+  gl.uniform3fv(U.uCamPos, [cam.x, cam.y, cam.z]);
+  gl.uniform3fv(U.uFog, FOG);
+  gl.uniform1f(U.uFogDensity, 0.0011);
+  draw(worldMesh, modelMat(0, 0, 0, 0));
+  if (timeTrial){
+    const pulse = 0.75 + 0.25 * Math.sin(now / 180);
+    for (let i = 0; i < CP_LIST.length; i++){
+      const cp = CP_LIST[i];
+      if (i === cpIndex) draw(gateMesh, modelMat(cp.x, 0, cp.z, cp.yaw), [1, 0.75, 0.2], 0.55 * pulse + 0.2);
+      else if (i < cpIndex) draw(gateMesh, modelMat(cp.x, 0, cp.z, cp.yaw), [0.5, 0.85, 0.5], 0);
+      else draw(gateMesh, modelMat(cp.x, 0, cp.z, cp.yaw), [0.8, 0.8, 0.85], 0);
+    }
+  }
+  draw(playerMesh, modelMat(car.x, 0, car.z, car.h));
+  for (const t of traffic){
+    const p = trafficPos(t);
+    draw(t.mesh, modelMat(p.x, 0, p.z, t.h));
+  }
+  updateHud();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
