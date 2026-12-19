@@ -1,49 +1,136 @@
 # SAHRA CITY DRIVER — سائق مدينة الصحراء
 
-A browser driving mini-game set in a walled desert city: souk streets, a golden
-mosque, palm courtyards and ring-road traffic. Pass the checkpoints in order
-and set a best lap — or just cruise in free roam.
+A browser driving game set in a walled desert medina: souk alleys, a golden
+mosque, palm courtyards, gatehouses and ring-road traffic. Run the time trial
+(7 checkpoint gates + the start/finish line), hunt for 10 hidden lanterns, or
+just cruise in free roam.
 
-Single self-contained file, no dependencies, no build step.
+**Standalone — no external assets, fonts, or libraries.** The shipped
+`index.html` is a single self-contained file built from the modular sources in
+`src/`.
 
-## Run
+---
 
-Open `index.html` in any WebGL 2-capable browser (Chrome, Edge, Firefox,
-Safari 15+). Or serve the folder:
+## Run it
+
+Double-click `index.html` (any WebGL 2 browser: Chrome, Edge, Firefox,
+Safari 15+), or serve the folder:
 
 ```bash
 python3 -m http.server 8000 --directory arabic-city-driver
-# then open http://localhost:8000
+# open http://localhost:8000
 ```
 
 ## Controls
 
 | Input | Action |
 |---|---|
-| W / S | Accelerate / brake & reverse |
-| A / D | Steer |
+| W / S or ↑ / ↓ | Accelerate / brake & reverse |
+| A / D or ← / → | Steer |
 | Space | Handbrake (drift) |
-| C | Camera: chase / hood / orbit |
-| R | Reset car to the nearest street |
+| C | Camera: chase / hood / high orbit / bumper |
+| R | Reset car to the nearest road |
 | T | Time trial ⇄ free roam |
-| M | Mute engine sound |
-| Esc | Pause menu |
+| H | Horn |
+| M | Mute |
+| Esc / P | Pause menu |
+| Enter (start screen) | Start time trial |
+| F (start screen) | Start free roam |
+
+Gamepad: left stick steers, RT/LT throttle & brake, A handbrake, Y camera,
+Start pause. Touch: on-screen controls appear automatically on coarse-pointer
+devices (can be forced in Settings).
 
 ## Features
 
-- Procedurally generated medina: ~300 sandstone buildings with windows,
-  a central mosque with golden dome and minarets, souk stalls with colored
-  awnings, palm parks, street markings and sidewalks.
-- Arcade car physics with grip/drift model, building collisions and
-  ambient traffic on the street grid.
-- Checkpoint time trial with lap timer, persistent best lap
-  (localStorage), and a driver-facing checkpoint arrow.
-- North-up minimap with traffic, chase/hood/orbit cameras, distance fog,
-  and a WebAudio engine hum.
+- **Procedural, seeded medina** — 9×9 street grid; sandstone townhouses with
+  framed windows, doors, awnings, roof tanks; four souk blocks with stalls and
+  lantern strings; four palm parks with fountains; a landmark mosque (golden
+  dome, four minarets, arcaded courtyard); a crenellated city wall with four
+  gatehouses and corner towers; desert dunes, palms and rocks outside.
+- **Real WebGL 2 renderer** — one shader pair, chunked static mesh with frustum
+  culling (~130k triangles in view at spawn, 11/13 chunks drawn), indexed
+  dynamic meshes for cars and gates, GPU particles for dust and tyre smoke.
+- **Time-of-day** — noon, golden hour, night, or a 3-minute auto cycle, with a
+  baked skyline shadow field (streets are shaded by neighbouring buildings),
+  sun disc, stars, moon, and warm window lights at night.
+- **Arcade physics** — 120 Hz fixed-step bicycle model: speed-faded steering,
+  lateral grip, handbrake drift, collisions against 759 colliders via a spatial
+  hash, off-road grip loss, and AI traffic that yields, brakes and honks.
+- **Time trial** — direction-aware gate crossing (you must drive through the
+  gate the right way), live HUD compass arrow to the active gate, lap timer,
+  best lap persisted in `localStorage`, wrong-way warning.
+- **10 lantern collectibles** saved between sessions; reset from Settings.
+- **Bilingual UI** — English / العربية with automatic RTL, full settings panel
+  (volumes, quality, time of day, camera, language, FPS counter, touch), pause
+  menu, loading screen, WebGL-fallback and context-loss screens.
+- **Synthesised audio** — WebAudio engine with fake gear shifts, tyre noise,
+  skid squeal, impacts, horn, checkpoint chimes, ambient wind. No audio files.
+- **Progressive font** — uses the repository's OFL Exo 2 variable font when the
+  page is served from the repo root (falls back to system fonts when opened as
+  a single file elsewhere).
+
+## Project layout
+
+```
+arabic-city-driver/
+├── index.html            ← built, standalone game (open this)
+├── index.template.html   ← HTML/CSS shell with /*__APP__*/ placeholder
+├── build.mjs             ← esbuild bundler: src/main.js → index.html
+├── src/
+│   ├── main.js           ← game loop, state machine, input, glue
+│   ├── core/             ← math, rng, i18n, storage, audio (pure, tested)
+│   ├── world/            ← layout, city generator, skyline field (pure, tested)
+│   ├── sim/              ← car physics, time trial, traffic, camera (pure, tested)
+│   ├── render/           ← shaders, renderer, mesh builder, models, env
+│   └── ui/hud.js         ← HUD, minimap, banner
+└── tests/
+    ├── run_tests.mjs     ← 57 pure-logic tests (Node, no browser)
+    └── e2e.mjs           ← 18 end-to-end checks in headless Chromium (optional)
+```
+
+## Build & test
+
+```bash
+npm install          # esbuild (+ puppeteer-core for the optional e2e suite)
+npm run build        # rebuild index.html from src/
+npm run build:min    # minified build
+npm test             # pure-logic suite (Node only, no dependencies needed)
+npm run test:e2e     # headless-Chromium e2e (needs CHROME_BIN; skipped if absent)
+```
+
+`npm test` only needs Node 18+ — no packages. The e2e suite drives the real
+bundled game (boots WebGL 2, clicks DRIVE, steers, passes a checkpoint,
+completes a lap, collects a lantern, switches language and quality, checks for
+zero console errors) and **skips with exit code 0** when no Chromium binary is
+available; set `CHROME_BIN` to run it:
+
+```bash
+CHROME_BIN=/usr/bin/chromium node tests/e2e.mjs
+# software-GL sandboxes: CHROME_ARGS="--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader"
+```
 
 ## Implementation notes
 
-Everything lives in `index.html` (~700 lines): a minimal WebGL 2 renderer
-(one shader pair, interleaved position/normal/color buffers, one static
-draw call for the whole city), hand-rolled mat4 math, and baked geometry
-generated at load. No external assets, fonts, or libraries.
+- **Conventions**: +X east, +Z south, +Y up; heading `h` is a compass bearing
+  (0 = north = −Z, +π/2 = east). Increasing `h` turns right, matching D.
+- **Vertex layout** (12 floats): position, normal, colour, uv, material flag
+  (`0` lit, `1` window, `2` asphalt, `3` emissive). Windows are offset *flat*
+  quads, not boxes — that is why the city fits in ~585k vertices.
+- **Ground**: a 6 m sand grid with holes cut around every collider — roads are
+  drawn above it without z-fighting at grazing angles.
+- **Skyline shadows**: each building splats its height into a 96×96 field
+  (RGBA8 texture, 4 units per unit height); the fragment shader marches 5
+  samples toward the sun to shade streets and lower walls.
+- **Far terrain** outside the ±420 m ground grid is a single sand apron; dunes
+  and palms sit on top of it.
+- **Persistence**: `localStorage` under the `scd.v2.` prefix (settings, best
+  lap, lanterns); all reads are guarded and validated.
+- **Determinism**: the city is generated from the seed string `sahra-v2` with a
+  seeded PRNG, so every player and every test sees the same Sahra.
+
+## Credits & licences
+
+All code, generated geometry and synthesised audio are original to this
+repository. `assets/fonts/Exo2-Variable.ttf` (optional) is SIL Open Font
+License 1.1 — see `assets/fonts/OFL.txt`.

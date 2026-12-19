@@ -10,11 +10,19 @@ feature/incomplete list.
 
 ---
 
-## Bonus: Sahra City Driver (browser mini-game)
+## Bonus: Sahra City Driver (browser game)
 
-`arabic-city-driver/index.html` is a standalone WebGL 2 driving game set in a
-procedural Arabic desert city — no Godot, no dependencies. Open the file in a
-browser, or see `arabic-city-driver/README.md`.
+`arabic-city-driver/index.html` is a standalone, single-file WebGL 2 driving
+game set in a procedural Arabic desert medina — no Godot, no runtime
+dependencies. Open the file in a browser, or see
+`arabic-city-driver/README.md` for controls, architecture, build and tests.
+
+Version 2.0 adds a seeded chunked city generator (medina, mosque, souk, parks,
+walled gates), 120 Hz arcade physics, four cameras, time-of-day lighting with
+skyline shadows, AI traffic, lantern collectibles, bilingual EN/AR UI, full
+settings, synthesised audio, and two test suites (57 unit + 18 headless-Chromium
+e2e). Rebuild with `cd arabic-city-driver && npm run build`; test with
+`npm test`.
 
 ---
 

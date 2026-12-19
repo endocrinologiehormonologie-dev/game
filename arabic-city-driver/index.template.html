@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#20180f">
+<title>Sahra City Driver — سائق مدينة الصحراء</title>
+<style>
+  @font-face { font-family: 'Exo 2'; src: url('../assets/fonts/Exo2-Variable.ttf') format('truetype'); font-weight: 100 900; font-display: swap; }
+  :root { --gold: #e8b64c; --gold-dim: rgba(232,182,76,.35); --ink: #f5ead6; --bg: rgba(20, 14, 8, 0.58); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #20180f; color: var(--ink);
+    font-family: "Exo 2", "Segoe UI", Tahoma, "Noto Sans Arabic", "DejaVu Sans", sans-serif;
+    -webkit-user-select: none; user-select: none; touch-action: none; }
+  #gl { width: 100vw; height: 100vh; display: block; }
+  .panel { position: fixed; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--gold-dim); border-radius: 12px; padding: 8px 14px;
+    -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); z-index: 2; }
+  .lbl { font-size: 11px; opacity: .78; letter-spacing: 1.6px; text-transform: uppercase; }
+  .big { font-size: 30px; font-weight: 700; letter-spacing: .5px; font-variant-numeric: tabular-nums; }
+  #speed { inset-inline-start: 14px; top: 14px; min-width: 128px; }
+  #speed .big small { font-size: 14px; font-weight: 500; opacity: .8; }
+  #speed .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
+  #speed .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #7fd18a, var(--gold), #e0452e); transition: width .08s linear; }
+  #timer { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; min-width: 200px; }
+  #timer .best { font-size: 12px; color: var(--gold); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  #cpanel { inset-inline-end: 14px; top: 14px; text-align: end; min-width: 150px; }
+  #cpanel .big { font-size: 24px; }
+  #arrow { display: inline-block; font-size: 22px; color: var(--gold); transition: transform .08s linear; will-change: transform; }
+  #cpanel .km { font-variant-numeric: tabular-nums; }
+  #lantern-panel { inset-inline-end: 14px; top: 122px; text-align: end; min-width: 150px; }
+  #lantern-panel .big { font-size: 22px; }
+  #hint { inset-inline-start: 14px; bottom: 14px; font-size: 12px; line-height: 1.7; max-width: calc(50vw - 210px); opacity: .95; }
+  @media (max-width: 980px) { #hint { display: none; } #lantern-panel { display: none; } }
+  @media (max-width: 720px) { #timer { min-width: 150px; } .big { font-size: 24px; } #timer .big { font-size: 24px; } #mapbox { transform: scale(.8); transform-origin: bottom right; } }
+  #mapbox { inset-inline-end: 14px; bottom: 14px; padding: 6px; }
+  #map { display: block; border-radius: 6px; width: 170px; height: 170px; }
+  #msg { position: fixed; left: 50%; top: 24%; transform: translateX(-50%); font-size: 30px; font-weight: 800;
+    color: var(--gold); text-shadow: 0 2px 10px rgba(0,0,0,.7); opacity: 0; transition: opacity .25s; z-index: 3;
+    pointer-events: none; white-space: nowrap; text-align: center; }
+  #msg.show { opacity: 1; }
+  #mode-tag { left: 50%; bottom: 14px; transform: translateX(-50%); font-size: 12px; letter-spacing: 2px; }
+  #fps { inset-inline-start: 14px; top: 124px; font-size: 12px; display: none; font-variant-numeric: tabular-nums; }
+  #camtag { left: 50%; top: 108px; transform: translateX(-50%); font-size: 11px; letter-spacing: 2px; opacity: .85; display: none; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(18, 12, 6, 0.74); z-index: 10; padding: 16px; overflow-y: auto; }
+  .card { max-width: 620px; width: 100%; text-align: center; padding: 30px 34px; border: 1px solid rgba(232,182,76,.45);
+    border-radius: 16px; background: rgba(15, 10, 5, .82); box-shadow: 0 20px 80px rgba(0,0,0,.5); }
+  .card h1 { margin: 0 0 2px; font-size: 34px; color: var(--gold); letter-spacing: 1px; }
+  .card h2 { margin: 0 0 16px; font-size: 17px; font-weight: 400; opacity: .85; }
+  .card p { font-size: 13.5px; line-height: 1.7; opacity: .88; }
+  .card .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; text-align: start; margin: 14px 0 6px; font-size: 13px; }
+  .card .controls div { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px dashed rgba(255,255,255,.08); }
+  .card .controls kbd { flex: none; }
+  .card .padline { font-size: 12px; opacity: .7; margin: 10px 0 0; }
+  .card button { font: inherit; font-size: 15px; margin: 6px 5px; padding: 10px 24px; cursor: pointer;
+    color: #1c1206; background: var(--gold); border: 0; border-radius: 10px; font-weight: 700;
+    transition: transform .08s, filter .08s; }
+  .card button:hover { filter: brightness(1.08); }
+  .card button:active { transform: scale(.97); }
+  .card button.ghost { background: transparent; color: var(--ink); border: 1px solid rgba(232,182,76,.5); }
+  .card button.ghost:hover { background: rgba(232,182,76,.12); }
+    #settings .row { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 9px 0; font-size: 14px; text-align: start; }
+  #settings .row label { opacity: .92; }
+  #settings .seg { display: inline-flex; border: 1px solid rgba(232,182,76,.45); border-radius: 8px; overflow: hidden; }
+  #settings .seg button { margin: 0; padding: 5px 11px; font-size: 12.5px; border-radius: 0; background: transparent; color: var(--ink); border: 0; font-weight: 600; }
+  #settings .seg button.on { background: var(--gold); color: #1c1206; }
+  #settings input[type=range] { width: 150px; accent-color: var(--gold); }
+  #settings h3 { margin: 14px 0 4px; font-size: 12px; letter-spacing: 2px; color: var(--gold); text-transform: uppercase; text-align: start; }
+  #settings .actions { margin-top: 16px; }
+  kbd { background: rgba(232,182,76,.16); border: 1px solid rgba(232,182,76,.42); border-radius: 4px; padding: 1px 6px; font-family: inherit; font-size: 11.5px; }
+  #touch { display: none; position: fixed; inset: 0; z-index: 4; pointer-events: none; }
+  #touch .pad { position: absolute; bottom: 22px; display: flex; gap: 12px; pointer-events: auto; }
+  #touch .left { inset-inline-start: 18px; }
+  #touch .right { inset-inline-end: 18px; }
+  #touch button { width: 74px; height: 74px; border-radius: 50%; border: 1px solid rgba(255,255,255,.35);
+    background: rgba(20,14,8,.5); color: var(--ink); font-size: 24px; font-weight: 800; -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); touch-action: none; }
+  #touch button:active, #touch button.down { background: rgba(232,182,76,.5); color: #1c1206; }
+  #touch .pedals button { width: 74px; height: 96px; border-radius: 18px; font-size: 15px; }
+  .loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #20180f; z-index: 20; transition: opacity .4s; }
+  .loading .inner { text-align: center; }
+  .loading .ld { width: 220px; height: 4px; background: rgba(255,255,255,.12); border-radius: 2px; margin: 12px auto 0; overflow: hidden; }
+  .loading .ld i { display: block; height: 100%; width: 30%; background: var(--gold); border-radius: 2px; animation: ld 1.1s ease-in-out infinite alternate; }
+  @keyframes ld { from { transform: translateX(-40%); } to { transform: translateX(280%); } }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="speed" class="panel">
+  <div class="big"><span id="kmh">0</span> <small>km/h</small></div>
+  <div class="bar"><i id="speedbar"></i></div>
+  <div class="lbl">Speed · السرعة</div>
+</div>
+
+<div id="timer" class="panel">
+  <div class="big" id="clock">00:00.0</div>
+  <div class="lbl" id="timer-label">Time trial · الوقت</div>
+  <div class="best" id="best">Best — —</div>
+</div>
+
+<div id="cpanel" class="panel">
+  <div class="big"><span id="cnum">0</span>/<span id="ctot">7</span> <span id="arrow">▲</span></div>
+  <div class="lbl">Checkpoint · نقطة تفتيش</div>
+  <div class="lbl km" id="km">0.0 km</div>
+</div>
+
+<div id="lantern-panel" class="panel">
+  <div class="big"><svg width="16" height="22" viewBox="0 0 16 22" aria-hidden="true" style="vertical-align:-2px"><path d="M8 1v2M5 3h6M4 5h8l2 6-2 6H4l-2-6z" fill="none" stroke="#e8b64c" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 8.5v6" stroke="#e8b64c" stroke-width="1.3"/></svg> <span id="lfound">0</span>/<span id="ltot">10</span></div>
+  <div class="lbl">Lanterns · الفوانيس</div>
+</div>
+
+<div id="fps" class="panel">60 FPS</div>
+<div id="camtag" class="panel">CHASE</div>
+
+<div id="hint" class="panel">
+  <kbd>W A S D</kbd> <span data-i18n="hintDrive">drive</span> · <kbd>Space</kbd> <span data-i18n="hintHandbrake">handbrake</span> ·
+  <kbd>C</kbd> <span data-i18n="hintCamera">camera</span> · <kbd>R</kbd> <span data-i18n="hintReset">reset</span> ·
+  <kbd>T</kbd> <span data-i18n="hintMode">mode</span> · <kbd>H</kbd> <span data-i18n="hintHorn">horn</span> · <kbd>Esc</kbd> <span data-i18n="hintMenu">menu</span>
+</div>
+
+<div id="mapbox" class="panel"><canvas id="map" width="170" height="170"></canvas></div>
+<div id="msg"></div>
+<div id="mode-tag" class="panel">TIME TRIAL · حلقة الزمن</div>
+
+<div id="touch">
+  <div class="pad left">
+    <button data-touch="left" aria-label="steer left">◀</button>
+    <button data-touch="right" aria-label="steer right">▶</button>
+  </div>
+  <div class="pad right pedals">
+    <button data-touch="brake" aria-label="brake">BRAKE</button>
+    <button data-touch="gas" aria-label="accelerate">GAS</button>
+  </div>
+  <div class="pad right" style="bottom: 132px">
+    <button data-touch="handbrake" style="width:64px;height:64px;font-size:12px">DRIFT</button>
+    <button data-touch="reset" style="width:64px;height:64px;font-size:12px">RESET</button>
+    <button data-touch="pause" style="width:64px;height:64px;font-size:12px">II</button>
+  </div>
+</div>
+
+<div id="start" class="overlay">
+  <div class="card">
+    <h1>SAHRA CITY DRIVER</h1>
+    <h2>سائق مدينة الصحراء — <span data-i18n="tagline">desert medina drive</span></h2>
+    <p data-i18n="intro">Drive through the walled desert city of Sahra…</p>
+    <div class="controls">
+      <div><span data-i18n="ctrlAccel">accelerate / brake &amp; reverse</span><kbd>W / S</kbd></div>
+      <div><span data-i18n="ctrlSteer">steer</span><kbd>A / D</kbd></div>
+      <div><span data-i18n="ctrlHandbrake">handbrake (drift)</span><kbd>Space</kbd></div>
+      <div><span data-i18n="ctrlHorn">horn</span><kbd>H</kbd></div>
+      <div><span data-i18n="ctrlCamera">camera: chase / hood / orbit / bumper</span><kbd>C</kbd></div>
+      <div><span data-i18n="ctrlReset">reset car to the nearest road</span><kbd>R</kbd></div>
+      <div><span data-i18n="ctrlMode">time trial ⇄ free roam</span><kbd>T</kbd></div>
+      <div><span data-i18n="ctrlPause">pause menu</span><kbd>Esc</kbd></div>
+    </div>
+    <p class="padline" data-i18n="ctrlPad">Gamepad: stick steer · RT/LT throttle/brake · A handbrake · Y camera · Start pause</p>
+    <div style="margin-top:16px">
+      <button id="btn-start" data-i18n="btnDrive">DRIVE — انطلق</button>
+      <button id="btn-free" class="ghost" data-i18n="btnFreeRoam">FREE ROAM</button>
+    </div>
+    <div style="margin-top:12px">
+      <button id="btn-lang-start" class="ghost" style="font-size:12.5px;padding:6px 14px">العربية / EN</button>
+      <button id="btn-settings-start" class="ghost" style="font-size:12.5px;padding:6px 14px" data-i18n="btnSettings">SETTINGS</button>
+      <button id="btn-fullscreen" class="ghost" style="font-size:12.5px;padding:6px 14px" data-i18n="btnFullscreen">FULLSCREEN</button>
+    </div>
+    <p style="font-size:11px;opacity:.55;margin:14px 0 0" data-i18n="about">Procedural WebGL 2 · original code &amp; art · no external libraries</p>
+  </div>
+</div>
+
+<div id="menu" class="overlay" style="display:none">
+  <div class="card">
+    <h1 data-i18n="pausedTitle">PAUSED</h1>
+    <h2 id="pause-mode-tag">TIME TRIAL</h2>
+    <div style="margin:10px 0">
+      <button id="btn-resume" data-i18n="btnResume">RESUME</button>
+      <button id="btn-restart" class="ghost" data-i18n="btnRestart">RESTART LAP</button>
+    </div>
+    <div>
+      <button id="btn-toggle-mode" class="ghost" data-i18n="btnStartFree">FREE ROAM</button>
+      <button id="btn-settings" class="ghost" data-i18n="btnSettings">SETTINGS</button>
+      <button id="btn-mute" class="ghost" data-i18n="btnResetBest">RESET BEST LAP</button>
+    </div>
+    <p style="margin-top:14px;font-size:12px;opacity:.65">Esc — resume · <span data-i18n="lblBest">BEST</span>: <span id="pause-best">—</span> · <span data-i18n="lblLap">LAP</span>: <span id="pause-laps">0</span></p>
+  </div>
+</div>
+
+<div id="settingsOverlay" class="overlay" style="display:none">
+  <div class="card">
+    <h1 data-i18n="settingsTitle">SETTINGS</h1>
+    <div id="settings"></div>
+    <div class="actions">
+      <button id="btn-settings-back" data-i18n="btnBack">BACK</button>
+    </div>
+  </div>
+</div>
+
+<div id="nogl" class="overlay" style="display:none">
+  <div class="card">
+    <h1 data-i18n="noglTitle">WebGL 2 unavailable</h1>
+    <p data-i18n="noglText">Enable hardware acceleration in your browser settings and refresh this page.</p>
+  </div>
+</div>
+
+<div id="lost" class="overlay" style="display:none">
+  <div class="card">
+    <h1 data-i18n="lostTitle">Graphics context lost</h1>
+    <p data-i18n="lostText">The GPU reset the rendering context. Reload to continue.</p>
+    <button id="btn-reload" data-i18n="btnReload">RELOAD</button>
+  </div>
+</div>
+
+<div id="loading" class="loading">
+  <div class="inner">
+    <div style="color:#e8b64c;font-weight:800;font-size:22px;letter-spacing:1px">SAHRA CITY DRIVER</div>
+    <div class="ld"><i></i></div>
+  </div>
+</div>
+
+<script>
+/*__APP__*/
+</script>
+</body>
+</html>

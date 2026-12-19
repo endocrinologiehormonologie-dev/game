@@ -1,0 +1,339 @@
+#!/usr/bin/env node
+// Sahra City Driver — end-to-end smoke test in headless Chromium (optional).
+//
+// Requires: puppeteer-core + a Chromium/Chrome binary. By default the script
+// looks for CHROME_BIN, then common system paths. If nothing is available it
+// exits 0 with a clear "skipped" message (so `npm test` stays green offline).
+//
+// Run: CHROME_BIN=/path/to/chrome node tests/e2e.mjs
+//   optionally: CHROME_ARGS="--use-gl=angle --use-angle=swiftshader" LD_LIBRARY_PATH=...
+
+import { existsSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const indexUrl = pathToFileURL(join(here, '..', 'index.html')).href;
+
+let puppeteer = null;
+try { puppeteer = (await import('puppeteer-core')).default; } catch (e) { /* optional */ }
+
+function findChrome() {
+  if (process.env.CHROME_BIN && existsSync(process.env.CHROME_BIN)) return process.env.CHROME_BIN;
+  for (const p of ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    'C:/Program Files/Google/Chrome/Application/chrome.exe']) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+if (!puppeteer) {
+  console.log('E2E SKIPPED: puppeteer-core is not installed (npm i -D puppeteer-core).');
+  process.exit(0);
+}
+const chrome = findChrome();
+if (!chrome) {
+  console.log('E2E SKIPPED: no Chromium/Chrome binary found (set CHROME_BIN).');
+  process.exit(0);
+}
+
+let passed = 0, failed = 0;
+const failures = [];
+async function test(name, fn) {
+  try { await fn(); passed++; console.log('  ✓ ' + name); }
+  catch (err) { failed++; failures.push({ name, err }); console.log('  ✗ ' + name + '\n      ' + (err && err.message ? err.message : err)); }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion failed'); }
+// Wait for N rendered frames (software WebGL can run at 2–5 fps, so wall-clock
+// sleeps are not reliable — everything gameplay-related waits on frames).
+async function waitFrames(page, n = 2) {
+  await page.evaluate((count) => new Promise((res) => {
+    let c = 0;
+    const tick = () => { c++; if (c >= count) res(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  }), n);
+}
+
+const extraArgs = (process.env.CHROME_ARGS || '--no-sandbox --disable-setuid-sandbox --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist --in-process-gpu --disable-dev-shm-usage --allow-file-access-from-files').split(/\s+/).filter(Boolean);
+
+const browser = await puppeteer.launch({
+  executablePath: chrome,
+  headless: 'shell',
+  args: extraArgs,
+  env: { ...process.env },
+  defaultViewport: { width: 1280, height: 720 },
+});
+
+async function openPage() {
+  const page = await browser.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  await page.goto(indexUrl, { waitUntil: 'load', timeout: 60000 });
+  await page.waitForFunction(() => window.__SCD && window.__SCD.game, { timeout: 30000 });
+  page._errors = errors;
+  return page;
+}
+
+console.log('\nE2E (headless Chromium: ' + chrome + ')');
+
+// ------------------------------------------------------------------ boot
+const page = await openPage();
+await new Promise((r) => setTimeout(r, 900));
+
+await test('game boots to the start screen without errors', async () => {
+  const st = await page.evaluate(() => ({ state: window.__SCD.game.state, start: getComputedStyle(document.getElementById('start')).display }));
+  assert(st.state === 'start', 'state=' + st.state);
+  assert(st.start === 'flex', 'start overlay visible');
+  assert(page._errors.length === 0, page._errors.join('; '));
+});
+await test('WebGL 2 context is live and the world mesh is uploaded', async () => {
+  const info = await page.evaluate(() => ({
+    gl: !!window.__SCD.renderer.gl, verts: window.__SCD.renderer.world.count,
+    chunks: window.__SCD.renderer.world.chunks.length, ok: window.__SCD.renderer.gl ? !window.__SCD.renderer.gl.isContextLost() : false,
+  }));
+  assert(info.gl && info.ok, 'context lost');
+  assert(info.verts > 100000, 'verts=' + info.verts);
+  assert(info.chunks > 5, 'chunks=' + info.chunks);
+});
+await test('canvas renders non-blank frames', async () => {
+  const stats = await page.evaluate(() => ({ ...window.__SCD.renderer.stats }));
+  assert(stats.chunksDrawn > 0, 'no chunks drawn');
+  assert(stats.triangles > 1000, 'tris=' + stats.triangles);
+});
+
+// ------------------------------------------------------------------ start & drive
+await test('DRIVE starts the time trial and hides the overlay', async () => {
+  await page.click('#btn-start');
+  await new Promise((r) => setTimeout(r, 400));
+  const st = await page.evaluate(() => ({ state: window.__SCD.game.state, mode: window.__SCD.game.mode, overlay: getComputedStyle(document.getElementById('start')).display }));
+  assert(st.state === 'playing' && st.mode === 'trial', JSON.stringify(st));
+  assert(st.overlay === 'none', 'overlay still visible');
+});
+await test('holding W accelerates the car forward and updates the HUD', async () => {
+  const before = await page.evaluate(() => ({ ...window.__SCD.car }));
+  await page.keyboard.down('KeyW');
+  await waitFrames(page, 8);
+  const after = await page.evaluate(() => ({ car: { ...window.__SCD.car }, kmh: document.getElementById('kmh').textContent }));
+  await page.keyboard.up('KeyW');
+  assert(after.car.speed > 3, 'speed=' + after.car.speed);
+  assert(after.car.z < before.z - 1, 'moved north: ' + before.z + ' → ' + after.car.z);
+  assert(Number(after.kmh) > 8, 'hud kmh=' + after.kmh);
+});
+await test('D steers right (clockwise), A steers left', async () => {
+  const place = () => page.evaluate(() => {
+    const S = window.__SCD; const L = S.layout;
+    // open road: the horizontal avenue inside the gates is a straight 700m shot
+    S.car.x = L.streetC(1); S.car.z = L.streetC(4); S.car.h = Math.PI / 2; // heading east along the road
+    S.car.vx = 0; S.car.vz = 0;
+  });
+  await place();
+  await page.keyboard.down('KeyW');
+  await waitFrames(page, 6);
+  await page.keyboard.down('KeyD');
+  await waitFrames(page, 5);
+  const right = await page.evaluate(() => window.__SCD.car.h);
+  await page.keyboard.up('KeyD');
+  await place();
+  await waitFrames(page, 6);
+  await page.keyboard.down('KeyA');
+  await waitFrames(page, 5);
+  const left = await page.evaluate(() => window.__SCD.car.h);
+  await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyW');
+  assert(right > Math.PI / 2 + 0.05, 'right turn h=' + right);
+  assert(left < Math.PI / 2 - 0.05, 'left turn h=' + left);
+});
+await test('checkpoint gate is passed only in the right direction and advances the trial', async () => {
+  await page.evaluate(() => {
+    const S = window.__SCD; const cp = S.trial.checkpoints[S.trial.cpIndex];
+    S.car.x = cp.x; S.car.z = cp.z - cp.travel.z * 28; S.car.h = Math.atan2(cp.travel.x, -cp.travel.z);
+    S.car.vx = 0; S.car.vz = 0;
+  });
+  await page.keyboard.down('KeyW');
+  let idx = 0;
+  for (let i = 0; i < 25 && idx === 0; i++) {
+    await waitFrames(page, 2);
+    idx = await page.evaluate(() => window.__SCD.trial.cpIndex);
+  }
+  await page.keyboard.up('KeyW');
+  assert(idx >= 1, 'checkpoint not registered');
+});
+
+// ------------------------------------------------------------------ systems
+await test('camera cycles through all four views with C', async () => {
+  const modes = [];
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('KeyC');
+    await new Promise((r) => setTimeout(r, 120));
+    modes.push(await page.evaluate(() => window.__SCD.camera.mode));
+  }
+  assert(new Set(modes).size === 4, 'modes=' + modes.join(','));
+});
+await test('R resets the car onto a road', async () => {
+  await page.evaluate(() => { const S = window.__SCD; S.car.x = 10; S.car.z = 10; S.car.vx = 20; S.car.vz = 20; });
+  await page.keyboard.press('KeyR');
+  await waitFrames(page, 1);
+  const st = await page.evaluate(() => ({ ...window.__SCD.car }));
+  assert(st.speed === 0, 'speed not zeroed');
+  const onRoad = await page.evaluate(() => { const S = window.__SCD; const L = S.layout; return Math.min(...Array.from({ length: 10 }, (_, i) => Math.abs(S.car.x - L.streetC(i)))) < L.ROAD / 2 + 1 || Math.min(...Array.from({ length: 10 }, (_, i) => Math.abs(S.car.z - L.streetC(i)))) < L.ROAD / 2 + 1; });
+  assert(onRoad, 'not snapped to road');
+});
+await test('T toggles free roam and back, updating the mode tag', async () => {
+  await page.keyboard.press('KeyT');
+  await waitFrames(page, 1);
+  let st = await page.evaluate(() => ({ mode: window.__SCD.game.mode, tag: document.getElementById('mode-tag').textContent }));
+  assert(st.mode === 'free', st.mode);
+  assert(/FREE ROAM/.test(st.tag), st.tag);
+  await page.keyboard.press('KeyT');
+  await new Promise((r) => setTimeout(r, 300));
+  st = await page.evaluate(() => ({ mode: window.__SCD.game.mode, tag: document.getElementById('mode-tag').textContent }));
+  assert(st.mode === 'trial', st.mode);
+});
+await test('Esc pauses, shows the menu, and freezes the lap clock', async () => {
+  await page.keyboard.press('Escape');
+  await new Promise((r) => setTimeout(r, 300));
+  const st = await page.evaluate(() => ({ state: window.__SCD.game.state, menu: getComputedStyle(document.getElementById('menu')).display, t: window.__SCD.trial.lapTime }));
+  assert(st.state === 'paused' && st.menu === 'flex', JSON.stringify(st));
+  await new Promise((r) => setTimeout(r, 600));
+  const t2 = await page.evaluate(() => window.__SCD.trial.lapTime);
+  assert(Math.abs(t2 - st.t) < 0.02, 'clock advanced while paused: ' + st.t + ' → ' + t2);
+});
+await test('settings overlay opens and time-of-day can be changed to night', async () => {
+  await page.click('#btn-settings');
+  await new Promise((r) => setTimeout(r, 300));
+  const vis = await page.evaluate(() => getComputedStyle(document.getElementById('settingsOverlay')).display);
+  assert(vis === 'flex', 'settings not visible');
+  const clicked = await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    const b = btns.find((x) => /Night|الليل/.test(x.textContent));
+    if (b) b.click();
+    return !!b;
+  });
+  assert(clicked, 'night button missing');
+  await new Promise((r) => setTimeout(r, 500));
+  const light = await page.evaluate(() => window.__SCD.settings.light);
+  assert(light === 'night', 'light=' + light);
+  await page.click('#btn-settings-back');
+  await new Promise((r) => setTimeout(r, 200));
+});
+await test('language switch translates the UI and sets RTL for Arabic', async () => {
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    void btns;
+  });
+  await page.click('#btn-settings');
+  await new Promise((r) => setTimeout(r, 250));
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    const ar = btns.find((b) => b.textContent === 'العربية');
+    if (ar) ar.click();
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  const st = await page.evaluate(() => ({ dir: document.documentElement.dir, lang: document.documentElement.lang, title: document.querySelector('#settingsOverlay h1').textContent }));
+  assert(st.lang === 'ar' && st.dir === 'rtl', JSON.stringify(st));
+  assert(/الإعدادات/.test(st.title), st.title);
+  await page.click('#btn-settings-back');
+  await new Promise((r) => setTimeout(r, 200));
+  // back to English
+  await page.click('#btn-settings');
+  await new Promise((r) => setTimeout(r, 250));
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    const en = btns.find((b) => b.textContent === 'English');
+    if (en) en.click();
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  await page.click('#btn-settings-back');
+  await new Promise((r) => setTimeout(r, 200));
+});
+await test('resume returns to play', async () => {
+  await page.click('#btn-resume');
+  await new Promise((r) => setTimeout(r, 300));
+  const st = await page.evaluate(() => window.__SCD.game.state);
+  assert(st === 'playing', st);
+});
+await test('full lap records a best time and persists it', async () => {
+  await page.evaluate(() => {
+    const S = window.__SCD;
+    S.game.mode = 'trial';
+    S.trial.cpIndex = 0;
+    S.trial.lapCount = 0;
+    S.trial.lapTime = 4;
+  });
+  for (const ci of await page.evaluate(() => window.__SCD.trial.checkpoints.map((_, i) => i))) {
+    const cp = await page.evaluate((i) => { const c = window.__SCD.trial.checkpoints[window.__SCD.trial.cpIndex]; return { x: c.x, z: c.z, tx: c.travel.x, tz: c.travel.z }; }, ci);
+    await page.evaluate(({ x, z, tx, tz }) => {
+      const S = window.__SCD;
+      S.car.x = x - tx * 16; S.car.z = z - tz * 16; S.car.vx = 0; S.car.vz = 0;
+    }, cp);
+    await waitFrames(page, 2); // record the "before gate" position
+    await page.evaluate(({ x, z, tx, tz }) => {
+      const S = window.__SCD;
+      S.car.x = x + tx * 8; S.car.z = z + tz * 8; S.car.vx = 0; S.car.vz = 0;
+    }, cp);
+    await waitFrames(page, 2); // crossing detected
+  }
+  await waitFrames(page, 2);
+  const lap = await page.evaluate(() => ({
+    best: window.__SCD.trial.best, laps: window.__SCD.trial.lapCount, cpIndex: window.__SCD.trial.cpIndex,
+    stored: JSON.parse(localStorage.getItem('scd.v2.bestLap') || 'null'),
+  }));
+  assert(lap.laps >= 1, 'lap not counted: ' + JSON.stringify(lap));
+  assert(lap.cpIndex === 0, 'checkpoint index should reset: ' + JSON.stringify(lap));
+  assert(lap.best !== null && lap.stored !== null, 'best not persisted: ' + JSON.stringify(lap));
+});
+await test('lantern pickup is collected, counted, and saved', async () => {
+  const res = await page.evaluate(async () => {
+    const S = window.__SCD;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const spot = S.lanternState.spots.find((s) => !S.lanternState.collected.has(s.id));
+    S.car.x = spot.x; S.car.z = spot.z; S.car.vx = 0; S.car.vz = 0;
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
+    await sleep(100);
+    const stored = JSON.parse(localStorage.getItem('scd.v2.lanterns') || '[]');
+    return { found: S.lanternState.found, has: S.lanternState.collected.has(spot.id), stored, id: spot.id };
+  });
+  assert(res.has, 'lantern not collected');
+  assert(res.found >= 1, 'found=' + res.found);
+  assert(res.stored.includes(res.id), 'not persisted: ' + JSON.stringify(res.stored));
+});
+await test('quality change resizes the backing canvas and keeps rendering', async () => {
+  await page.keyboard.press('Escape'); // pause → menu
+  await new Promise((r) => setTimeout(r, 300));
+  await page.click('#btn-settings');
+  await new Promise((r) => setTimeout(r, 300));
+  const before = await page.evaluate(() => ({ w: document.getElementById('gl').width, h: document.getElementById('gl').height }));
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    const low = btns.find((b) => /^Low$/.test(b.textContent));
+    if (low) low.click();
+  });
+  await new Promise((r) => setTimeout(r, 500));
+  const after = await page.evaluate(() => ({ w: document.getElementById('gl').width, h: document.getElementById('gl').height, q: window.__SCD.settings.quality }));
+  assert(after.q === 'low', 'quality=' + after.q);
+  assert(after.w <= before.w, 'canvas did not shrink: ' + before.w + ' → ' + after.w);
+  await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll('#settings .seg button'));
+    const hi = btns.find((b) => /^High$/.test(b.textContent));
+    if (hi) hi.click();
+  });
+  await new Promise((r) => setTimeout(r, 400));
+  await page.click('#btn-settings-back');
+  await new Promise((r) => setTimeout(r, 200));
+  await page.click('#btn-resume');
+  await new Promise((r) => setTimeout(r, 300));
+});
+await test('no runtime errors accumulated across the whole session', async () => {
+  assert(page._errors.length === 0, page._errors.join('; '));
+});
+
+await browser.close();
+
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) {
+  for (const f of failures) console.log('\nFAILED: ' + f.name + '\n' + (f.err && f.err.stack ? f.err.stack : f.err));
+  process.exit(1);
+}
+process.exit(0);

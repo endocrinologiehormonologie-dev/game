@@ -1,0 +1,19 @@
+{
+  "name": "sahra-city-driver",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Sahra City Driver — a procedural WebGL 2 desert-medina driving game (standalone single file).",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:min": "node build.mjs --minify",
+    "test": "node tests/run_tests.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "serve": "python3 -m http.server 8000",
+    "dev": "node build.mjs && python3 -m http.server 8000"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "puppeteer-core": "^24.0.0"
+  }
+}
