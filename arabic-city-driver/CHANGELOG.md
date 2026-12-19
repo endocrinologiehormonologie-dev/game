@@ -1,5 +1,35 @@
 # Changelog — Sahra City Driver
 
+## 2.1.0 — modern 3D cars
+
+### Changed
+- **Vehicles are now lofted 3D car meshes** (`src/render/car_mesh.js`) instead of
+  stacked boxes: sculpted nose → bonnet → beltline → boot profile, shoulder
+  tumblehome, tucked rocker, circular wheel arches cut into the body with a
+  dark inner rim, and a separate lofted cabin with raked windscreen, inset side
+  glass, domed painted roof and B pillars.
+- **Five body styles** — `sedan`, `sport` (rear spoiler), `hatch`, `suv`
+  (roof rails, taller stance), `van` (roof rails, long glass) — each with its
+  own proportions, wheel size and track.
+- **Lighting**: slim LED headlight blades, amber corner markers, slatted grille
+  with chrome bars, full-width LED tail bar with corner clusters, plate and
+  diffuser; lamps are emissive and brighten at night.
+- **New `MAT_CARGLASS` (material 4)**: glossy dark vehicle glass with a sharp
+  sun glint; it never picks up the night window-light pattern used on buildings.
+- **New wheels**: chamfered tyre profile, bright rim lip, dark dish, five
+  spokes, hub cap and centre bolt.
+- **Traffic** is a mix of all five styles (including two yellow taxis with roof
+  signs); traffic wheels are baked into the mesh so each car still costs one
+  draw call. The player car is the `sport` style in red with separately
+  rendered, spinning and steering wheels.
+- `models.js` keeps `buildCarModel` / `buildWheelMesh` as compatibility aliases
+  for `car_mesh.js`; `buildCar({ lod: 1 })` builds a lighter variant.
+
+### Tests
+- 59 unit tests (new coverage: style footprints, glass + emissive materials,
+  baked-wheel geometry, wheel track inside the body) and the same 18
+  end-to-end browser checks.
+
 ## 2.0.0 — professional rebuild
 
 ### Fixed defects from 1.0.0 (verified before/after)

@@ -96,9 +96,15 @@ void main() {
     col = clamp(col + grain, 0.0, 1.0) * uTint;
     spec = mix(0.04, 0.14, uNight);
     shin = mix(24.0, 60.0, uNight);
+  } else if (mat > 3.5 && mat < 4.5) {
+    // MAT_CARGLASS: glossy dark vehicle glass — sharp sun glint, sky tint, no night windows
+    col = vColor * uTint;
+    spec = 1.15;
+    shin = 110.0;
+    if (uNight > 0.05) { spec = mix(1.15, 0.55, uNight); }
   } else if (mat > 2.5) {
-    // MAT_EMISSIVE: self-lit geometry baked into the static world (lanterns, signs)
-    vec3 e = col * (1.0 + uNight * 1.5);
+    // MAT_EMISSIVE: self-lit geometry (street lamps, taxi signs, LED lights)
+    vec3 e = col * (0.82 + uNight * 2.1);
     float d = length(uCamPos - vWorld);
     float f = 1.0 - exp(-pow(d * uFogDensity, 1.6));
     frag = vec4(mix(e, uFogColor, clamp(f, 0.0, 1.0)), uAlpha);

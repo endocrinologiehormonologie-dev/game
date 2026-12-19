@@ -19,7 +19,8 @@ import { createTraffic, stepTraffic } from './sim/traffic.js';
 import { createCamera, snapCamera, updateCamera, cycleCamera, setCameraMode, CAMERA_MODES } from './sim/camera.js';
 import { createEnvironment, stepEnvironment, viewEnvironment } from './render/env.js';
 import { Renderer } from './render/renderer.js';
-import { buildCarModel, buildWheelMesh, buildGateModel, buildLanternModel, buildLampModel, Particles } from './render/models.js';
+import { buildGateModel, buildLanternModel, buildLampModel, Particles } from './render/models.js';
+import { buildCar, buildWheel } from './render/car_mesh.js';
 import { AudioEngine } from './core/audio.js';
 import { Minimap, Banner, applyStaticText, show, setText } from './ui/hud.js';
 
@@ -53,10 +54,11 @@ function boot() {
   renderer.uploadWorld(world);
   renderer.uploadSkyline(world.skyline, world.skyline ? world.skyline.extent : 820);
 
-  // ---- models
-  const playerModel = buildCarModel({ color: [0.76, 0.16, 0.12] });
+  // ---- models (smooth lofted cars — see render/car_mesh.js)
+  const PLAYER_STYLE = 'sport';
+  const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.78, 0.13, 0.10] });
   renderer.uploadMesh('player', playerModel.vertices);
-  const wheelM = buildWheelMesh(0.34, 0.24);
+  const wheelM = buildWheel(playerModel.spec.wheelR, playerModel.spec.wheelW);
   renderer.uploadMesh('wheel', wheelM.vertices);
   const gateM = buildGateModel(14, 7.2);
   renderer.uploadMesh('gate', gateM.vertices);
@@ -65,14 +67,20 @@ function boot() {
   const lampM = buildLampModel();
   renderer.uploadMesh('lamp', lampM.vertices);
 
-  // traffic meshes
-  const trafficRng = rngFor('traffic-models', 3);
+  // traffic meshes: a mix of modern body styles, wheels baked in (1 draw call)
   const trafficColors = [
-    [0.86, 0.86, 0.84], [0.60, 0.62, 0.66], [0.20, 0.32, 0.52], [0.56, 0.20, 0.15],
-    [0.28, 0.44, 0.30], [0.88, 0.72, 0.30], [0.95, 0.82, 0.25], [0.74, 0.66, 0.54],
+    [0.88, 0.88, 0.86], // white sedan
+    [0.58, 0.61, 0.66], // silver SUV
+    [0.16, 0.28, 0.50], // blue hatch
+    [0.60, 0.16, 0.13], // red sport
+    [0.22, 0.40, 0.28], // green SUV
+    [0.93, 0.80, 0.28], // yellow taxi (van)
+    [0.90, 0.74, 0.20], // yellow taxi (sedan)
+    [0.70, 0.64, 0.54], // beige van
   ];
+  const trafficStyles = ['sedan', 'suv', 'hatch', 'sport', 'suv', 'van', 'sedan', 'van'];
   for (let i = 0; i < 8; i++) {
-    const m = buildCarModel({ color: trafficColors[i], taxi: i === 6, suv: i === 1 || i === 4 });
+    const m = buildCar({ style: trafficStyles[i], color: trafficColors[i], taxi: i === 5 || i === 6, bakeWheels: true });
     renderer.uploadMesh('traffic' + i, m.vertices);
   }
 

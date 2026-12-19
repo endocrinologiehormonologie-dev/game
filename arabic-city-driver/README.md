@@ -50,7 +50,8 @@ devices (can be forced in Settings).
   gatehouses and corner towers; desert dunes, palms and rocks outside.
 - **Real WebGL 2 renderer** — one shader pair, chunked static mesh with frustum
   culling (~130k triangles in view at spawn, 11/13 chunks drawn), indexed
-  dynamic meshes for cars and gates, GPU particles for dust and tyre smoke.
+  lofted 3D car meshes in five body styles (smooth superellipse bodies, glass cabins,
+  LED lamps, detailed wheels), gate/lantern/lamp models, GPU particles for dust and tyre smoke.
 - **Time-of-day** — noon, golden hour, night, or a 3-minute auto cycle, with a
   baked skyline shadow field (streets are shaded by neighbouring buildings),
   sun disc, stars, moon, and warm window lights at night.

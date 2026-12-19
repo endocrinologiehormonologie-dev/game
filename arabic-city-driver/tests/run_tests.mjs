@@ -32,6 +32,7 @@ const camMod = await import('../src/sim/camera.js');
 const envMod = await import('../src/render/env.js');
 const { MeshBuilder, STRIDE } = await import('../src/render/mesh.js');
 const models = await import('../src/render/models.js');
+const carMesh = await import('../src/render/car_mesh.js');
 
 const L = makeLayout('sahra-v2');
 const world = buildCity(L, 'sahra-v2');
@@ -564,8 +565,39 @@ await test('box emits 36 vertices with outward normals', () => {
 await test('car model: 4 wheels, sane vertex count, finite values', () => {
   const m = models.buildCarModel({ color: [0.7, 0.1, 0.1], taxi: true, suv: true });
   assert.equal(m.wheels.length, 4);
-  assert.ok(m.vertices.length / 12 > 100 && m.vertices.length / 12 < 2000);
+  assert.ok(m.vertices.length / 12 > 1000 && m.vertices.length / 12 < 40000);
   for (let i = 0; i < m.vertices.length; i += 37) assert.ok(Number.isFinite(m.vertices[i]));
+  for (const w of m.wheels) assert.ok(w.r > 0.2 && w.w > 0.15 && w.y === w.r);
+});
+await test('car styles: smooth bodies stay within their footprint and carry lamps + glass', () => {
+  for (const style of carMesh.CAR_STYLES) {
+    const m = carMesh.buildCar({ style, color: [0.5, 0.5, 0.5] });
+    const v = m.vertices;
+    let minX = 9, maxX = -9, minY = 9, maxZ = -9, minZ = 9;
+    const mats = new Set();
+    for (let i = 0; i < v.length; i += 12) {
+      minX = Math.min(minX, v[i]); maxX = Math.max(maxX, v[i]);
+      minY = Math.min(minY, v[i + 1]);
+      minZ = Math.min(minZ, v[i + 2]); maxZ = Math.max(maxZ, v[i + 2]);
+      mats.add(v[i + 11]);
+    }
+    assert.equal(m.style, style);
+    assert.ok(Math.abs(maxX + minX) < 0.05, style + ' symmetric');
+    assert.ok(maxX <= m.spec.W / 2 + 0.25, style + ' width sane');
+    assert.ok(maxZ - minZ <= m.spec.L + 0.35, style + ' length sane');
+    assert.ok(minY >= -0.02 && minY <= m.spec.wheelR, style + ' sits on its wheels');
+    assert.ok(maxY(v) > 1.2 && maxY(v) < 2.1, style + ' realistic height');
+    assert.ok(mats.has(carMesh.MAT_CARGLASS), style + ' has glass');
+    assert.ok(mats.has(3), style + ' has emissive lamps');
+  }
+  function maxY(v) { let y = -9; for (let i = 1; i < v.length; i += 12) y = Math.max(y, v[i]); return y; }
+});
+await test('baked traffic car: wheels add geometry and stay inside the body width', () => {
+  const plain = carMesh.buildCar({ style: 'sedan', color: [0.6, 0.6, 0.6] });
+  const baked = carMesh.buildCar({ style: 'sedan', color: [0.6, 0.6, 0.6], bakeWheels: true });
+  assert.ok(baked.vertices.length > plain.vertices.length + 1000);
+  assert.equal(plain.wheels.length, 4);
+  assert.ok(plain.wheels.every((w) => Math.abs(w.x) + w.w / 2 <= plain.spec.W / 2 + 0.02));
 });
 await test('wheel / gate / lantern / lamp models build', () => {
   for (const m of [models.buildWheelMesh(0.34, 0.24), models.buildGateModel(14, 7.2), models.buildLanternModel(), models.buildLampModel()]) {

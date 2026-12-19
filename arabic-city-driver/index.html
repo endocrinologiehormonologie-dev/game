@@ -2053,8 +2053,8 @@
     const d = Math.hypot(dx, dz) || 1;
     const v = car.speed || 0;
     if (v < 6) return false;
-    const dot = (car.vx * dx + car.vz * dz) / (v * d);
-    return dot < -0.55;
+    const dot2 = (car.vx * dx + car.vz * dz) / (v * d);
+    return dot2 < -0.55;
   }
 
   // src/sim/traffic.js
@@ -2531,9 +2531,15 @@ void main() {
     col = clamp(col + grain, 0.0, 1.0) * uTint;
     spec = mix(0.04, 0.14, uNight);
     shin = mix(24.0, 60.0, uNight);
+  } else if (mat > 3.5 && mat < 4.5) {
+    // MAT_CARGLASS: glossy dark vehicle glass \u2014 sharp sun glint, sky tint, no night windows
+    col = vColor * uTint;
+    spec = 1.15;
+    shin = 110.0;
+    if (uNight > 0.05) { spec = mix(1.15, 0.55, uNight); }
   } else if (mat > 2.5) {
-    // MAT_EMISSIVE: self-lit geometry baked into the static world (lanterns, signs)
-    vec3 e = col * (1.0 + uNight * 1.5);
+    // MAT_EMISSIVE: self-lit geometry (street lamps, taxi signs, LED lights)
+    vec3 e = col * (0.82 + uNight * 2.1);
     float d = length(uCamPos - vWorld);
     float f = 1.0 - exp(-pow(d * uFogDensity, 1.6));
     frag = vec4(mix(e, uFogColor, clamp(f, 0.0, 1.0)), uAlpha);
@@ -3022,112 +3028,783 @@ void main() {
     }
   };
 
-  // src/render/models.js
-  function buildCarModel(opts = {}) {
-    const color = opts.color || [0.75, 0.16, 0.12];
-    const mb = new MeshBuilder(4096);
-    const glass = [0.1, 0.14, 0.2];
-    const dark = [0.08, 0.08, 0.09];
-    const trim = [0.16, 0.16, 0.17];
-    const lightF = [1, 0.95, 0.72];
-    const lightR = [0.9, 0.12, 0.1];
-    const roofCol = opts.taxi ? [0.95, 0.86, 0.35] : color;
-    const suv = !!opts.suv;
-    const w = suv ? 1.98 : 1.84;
-    const len = suv ? 4.5 : 4.25;
-    const bodyH = suv ? 0.78 : 0.62;
-    const ground = suv ? 0.34 : 0.26;
-    const wheelR = suv ? 0.4 : 0.34;
-    mb.box(0, ground + bodyH / 2, 0, w, bodyH, len, color);
-    mb.box(0, ground + bodyH + 0.08, -len * 0.28, w * 0.94, 0.14, len * 0.32, color);
-    mb.box(0, ground + bodyH + 0.08, len * 0.3, w * 0.94, 0.14, len * 0.28, color);
-    const cabinZ = suv ? 0.18 : 0.12;
-    mb.box(0, ground + bodyH + 0.36, cabinZ, w * 0.86, 0.56, len * 0.5, roofCol);
-    mb.box(0, ground + bodyH + 0.66, cabinZ, w * 0.82, 0.06, len * 0.46, roofCol);
-    mb.box(0, ground + bodyH + 0.38, cabinZ - len * 0.245, w * 0.8, 0.46, 0.06, glass);
-    mb.box(0, ground + bodyH + 0.38, cabinZ + len * 0.245, w * 0.8, 0.42, 0.06, glass);
-    for (const s of [-1, 1]) {
-      mb.box(s * w * 0.42, ground + bodyH + 0.4, cabinZ, 0.05, 0.38, len * 0.42, glass);
+  // src/render/car_mesh.js
+  var MAT_CARGLASS = 4;
+  var sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  var cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  var dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  var norm = (v) => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+  var clamp2 = (v, a, b) => v < a ? a : v > b ? b : v;
+  var smooth = (a, b, x) => {
+    const t2 = clamp2((x - a) / (b - a), 0, 1);
+    return t2 * t2 * (3 - 2 * t2);
+  };
+  var mix = (a, b, t2) => a + (b - a) * t2;
+  var shade = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
+  function pushV(mb, p, n, c, m) {
+    mb.pushVert(p[0], p[1], p[2], n[0], n[1], n[2], c[0], c[1], c[2], 0, 0, m || 0);
+  }
+  function profile(knots, t2) {
+    const first = knots[0], last = knots[knots.length - 1];
+    if (t2 <= first[0]) return first[1];
+    if (t2 >= last[0]) return last[1];
+    for (let i = 0; i < knots.length - 1; i++) {
+      const a = knots[i], b = knots[i + 1];
+      if (t2 <= b[0]) {
+        const s = (t2 - a[0]) / (b[0] - a[0]);
+        return a[1] + (b[1] - a[1]) * s * s * (3 - 2 * s);
+      }
     }
-    mb.box(0, ground + 0.18, -len / 2 - 0.07, w * 0.96, 0.26, 0.18, trim);
-    mb.box(0, ground + 0.18, len / 2 + 0.07, w * 0.96, 0.26, 0.18, trim);
-    mb.box(0, ground + bodyH * 0.72, -len / 2 - 0.02, w * 0.5, 0.18, 0.06, dark);
-    for (const s of [-1, 1]) {
-      mb.box(s * w * 0.34, ground + bodyH * 0.68, -len / 2 - 0.015, 0.42, 0.2, 0.04, lightF, 0, { mat: MAT_LIT });
-      mb.box(s * w * 0.34, ground + bodyH * 0.72, len / 2 + 0.015, 0.44, 0.18, 0.04, lightR, 0, { mat: MAT_LIT });
+    return last[1];
+  }
+  function makeLoft(rows, check) {
+    const R = rows.length, M = rows[0].length;
+    const faceN = [];
+    for (let i = 0; i < R - 1; i++) faceN.push(new Array(M));
+    const norms = rows.map((r) => r.map(() => [0, 0, 0]));
+    for (let i = 0; i < R - 1; i++) {
+      for (let j = 0; j < M; j++) {
+        const j2 = (j + 1) % M;
+        const a = rows[i][j], b = rows[i + 1][j], c = rows[i + 1][j2], d = rows[i][j2];
+        let n = cross(sub(b, a), sub(c, a));
+        if (Math.hypot(n[0], n[1], n[2]) < 1e-10) n = cross(sub(c, a), sub(d, a));
+        if (Math.hypot(n[0], n[1], n[2]) < 1e-10) n = [0, 1, 0];
+        n = norm(n);
+        faceN[i][j] = n;
+        for (const [ii, jj] of [[i, j], [i + 1, j], [i + 1, j2], [i, j2]]) {
+          norms[ii][jj][0] += n[0];
+          norms[ii][jj][1] += n[1];
+          norms[ii][jj][2] += n[2];
+        }
+      }
     }
-    for (const s of [-1, 1]) {
-      mb.box(s * (w * 0.5 + 0.1), ground + bodyH + 0.42, -len * 0.12, 0.18, 0.12, 0.1, trim);
+    const ci = clamp2(check.i | 0, 0, R - 2), cj = ((check.j | 0) % M + M) % M;
+    const flip = dot(faceN[ci][cj], check.dir) < 0 ? -1 : 1;
+    if (flip < 0) {
+      for (let i = 0; i < R - 1; i++) for (let j = 0; j < M; j++) {
+        const f = faceN[i][j];
+        f[0] = -f[0];
+        f[1] = -f[1];
+        f[2] = -f[2];
+      }
     }
-    for (const s of [-1, 1]) for (const zs of [-1, 1]) {
-      mb.box(s * (w * 0.47), wheelR + 0.02, zs * len * 0.3, 0.14, wheelR * 1.6, wheelR * 2.6, dark);
+    for (let i = 0; i < R; i++) for (let j = 0; j < M; j++) {
+      const a = norms[i][j];
+      const l = Math.hypot(a[0], a[1], a[2]) || 1;
+      a[0] = a[0] / l * flip;
+      a[1] = a[1] / l * flip;
+      a[2] = a[2] / l * flip;
+    }
+    function emit(mb, o) {
+      for (let i = 0; i < R - 1; i++) {
+        for (let j = 0; j < M; j++) {
+          const j2 = (j + 1) % M;
+          const p0 = rows[i][j], p1 = rows[i + 1][j], p2 = rows[i + 1][j2], p3 = rows[i][j2];
+          const fn = faceN[i][j];
+          const spread = Math.abs(p1[2] - p0[2]) + Math.abs(p2[0] - p1[0]) + Math.abs(p3[0] - p0[0]);
+          if (spread < 1e-6) continue;
+          const q = {
+            i,
+            j,
+            cx: (p0[0] + p1[0] + p2[0] + p3[0]) * 0.25,
+            cy: (p0[1] + p1[1] + p2[1] + p3[1]) * 0.25,
+            cz: (p0[2] + p1[2] + p2[2] + p3[2]) * 0.25,
+            nx: fn[0],
+            ny: fn[1],
+            nz: fn[2]
+          };
+          const col = o.color(i, j, q);
+          const mat = o.mat ? o.mat(i, j, q) : 0;
+          const n0 = norms[i][j], n1 = norms[i + 1][j], n2 = norms[i + 1][j2], n3 = norms[i][j2];
+          const raw = cross(sub(p1, p0), sub(p2, p0));
+          if (dot(raw, fn) >= 0) {
+            pushV(mb, p0, n0, col, mat);
+            pushV(mb, p1, n1, col, mat);
+            pushV(mb, p2, n2, col, mat);
+            pushV(mb, p0, n0, col, mat);
+            pushV(mb, p2, n2, col, mat);
+            pushV(mb, p3, n3, col, mat);
+          } else {
+            pushV(mb, p0, n0, col, mat);
+            pushV(mb, p2, n2, col, mat);
+            pushV(mb, p1, n1, col, mat);
+            pushV(mb, p0, n0, col, mat);
+            pushV(mb, p3, n3, col, mat);
+            pushV(mb, p2, n2, col, mat);
+          }
+        }
+      }
+    }
+    return { emit };
+  }
+  function capRing(mb, ring, sign, color, mat) {
+    const M = ring.length;
+    let cx = 0, cy = 0, cz = 0;
+    for (const p of ring) {
+      cx += p[0];
+      cy += p[1];
+      cz += p[2];
+    }
+    const cen = [cx / M, cy / M, cz / M];
+    const n = [0, 0, sign];
+    for (let j = 0; j < M; j++) {
+      const a = ring[j], b = ring[(j + 1) % M];
+      const raw = cross(sub(a, cen), sub(b, cen));
+      if (dot(raw, n) >= 0) mb.tri(cen, a, b, n, color, mat);
+      else mb.tri(cen, b, a, n, color, mat);
+    }
+  }
+  function superRing(z, hw, y0, y1, n, M, mods, zBias, zSign) {
+    const yc = (y0 + y1) / 2;
+    const hh = Math.max(4e-3, (y1 - y0) / 2);
+    const pts = new Array(M);
+    for (let k = 0; k < M; k++) {
+      const a = k / M * Math.PI * 2;
+      const c = Math.cos(a), s = Math.sin(a);
+      let x = hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / n);
+      const y = yc + hh * Math.sign(s) * Math.pow(Math.abs(s), 2 / n);
+      if (mods) x *= mods(y, x);
+      let zz = z;
+      if (zBias) {
+        const bias = typeof zBias === "function" ? zBias(y) : zBias;
+        const f = clamp2(Math.abs(x) / Math.max(0.05, hw), 0, 1);
+        zz = z - zSign * bias * f * f;
+      }
+      pts[k] = [x, y, zz];
+    }
+    return pts;
+  }
+  function trapRing(z, hwB, hwT, y0, y1, M, crown = 0.045) {
+    const pts = new Array(M);
+    const yc = (y0 + y1) / 2, hh = Math.max(4e-3, (y1 - y0) / 2);
+    const n = 4.6;
+    for (let k = 0; k < M; k++) {
+      const a = k / M * Math.PI * 2;
+      const c = Math.cos(a), sn = Math.sin(a);
+      let y = yc + hh * Math.sign(sn) * Math.pow(Math.abs(sn), 2 / n);
+      const f = clamp2((y - y0) / Math.max(0.01, y1 - y0), 0, 1);
+      if (sn > 0) y += crown * Math.pow(sn, 3);
+      const hw = hwB + (hwT - hwB) * Math.pow(f, 0.85);
+      const x = hw * Math.sign(c) * Math.pow(Math.abs(c), 2 / n);
+      pts[k] = [x, y, z];
+    }
+    return pts;
+  }
+  var STYLES = {
+    sedan: {
+      L: 4.62,
+      W: 1.86,
+      wb: 2.76,
+      wheelR: 0.34,
+      wheelW: 0.24,
+      boxy: 4.6,
+      shoulder: 0.075,
+      archGap: 0.065,
+      frontT: -0.9,
+      rearT: 0.925,
+      body: [
+        [-1, 0.7, 0.78, 0.22],
+        [-0.975, 0.72, 0.84, 0.29],
+        [-0.91, 0.82, 0.94, 0.22],
+        [-0.74, 0.89, 0.99, 0.185],
+        [-0.5, 0.91, 1, 0.18],
+        [-0.36, 0.93, 1, 0.18],
+        [0, 0.95, 1, 0.18],
+        [0.38, 0.97, 1, 0.18],
+        [0.6, 0.98, 0.99, 0.19],
+        [0.8, 0.97, 0.97, 0.21],
+        [0.945, 0.88, 0.86, 0.28],
+        [1, 0.78, 0.78, 0.24]
+      ],
+      glass: [
+        [-0.36, null, 0.9, 0],
+        [-0.245, 1.16, 0.86, 0],
+        [-0.13, 1.4, 0.8, 1],
+        [0.08, 1.44, 0.79, 1],
+        [0.3, 1.43, 0.79, 1],
+        [0.42, 1.27, 0.86, 0],
+        [0.6, null, 0.9, 0]
+      ],
+      bPillars: [0.1],
+      spoiler: false,
+      rails: false,
+      chrome: true
+    },
+    sport: {
+      L: 4.5,
+      W: 1.96,
+      wb: 2.7,
+      wheelR: 0.35,
+      wheelW: 0.27,
+      boxy: 4.8,
+      shoulder: 0.085,
+      archGap: 0.055,
+      frontT: -0.89,
+      rearT: 0.93,
+      body: [
+        [-1, 0.6, 0.8, 0.19],
+        [-0.97, 0.63, 0.82, 0.23],
+        [-0.89, 0.72, 0.93, 0.17],
+        [-0.7, 0.79, 1, 0.145],
+        [-0.46, 0.82, 1, 0.14],
+        [-0.3, 0.84, 1, 0.14],
+        [0, 0.87, 1, 0.14],
+        [0.4, 0.9, 1, 0.14],
+        [0.62, 0.92, 0.99, 0.15],
+        [0.82, 0.91, 0.97, 0.18],
+        [0.95, 0.84, 0.86, 0.26],
+        [1, 0.74, 0.8, 0.21]
+      ],
+      glass: [
+        [-0.3, null, 0.9, 0],
+        [-0.18, 1.07, 0.85, 0],
+        [-0.06, 1.28, 0.78, 1],
+        [0.12, 1.31, 0.77, 1],
+        [0.3, 1.3, 0.78, 1],
+        [0.42, 1.16, 0.85, 0],
+        [0.62, null, 0.9, 0]
+      ],
+      bPillars: [0.12],
+      spoiler: true,
+      rails: false,
+      chrome: true
+    },
+    hatch: {
+      L: 4.05,
+      W: 1.8,
+      wb: 2.58,
+      wheelR: 0.33,
+      wheelW: 0.23,
+      boxy: 4.3,
+      shoulder: 0.07,
+      archGap: 0.06,
+      frontT: -0.89,
+      rearT: 0.925,
+      body: [
+        [-1, 0.72, 0.78, 0.22],
+        [-0.97, 0.74, 0.84, 0.29],
+        [-0.9, 0.83, 0.94, 0.22],
+        [-0.72, 0.9, 0.99, 0.18],
+        [-0.44, 0.92, 1, 0.17],
+        [-0.3, 0.94, 1, 0.17],
+        [0, 0.96, 1, 0.17],
+        [0.36, 0.98, 1, 0.17],
+        [0.64, 0.98, 0.98, 0.18],
+        [0.86, 0.96, 0.95, 0.21],
+        [0.96, 0.88, 0.86, 0.28],
+        [1, 0.78, 0.78, 0.24]
+      ],
+      glass: [
+        [-0.3, null, 0.9, 0],
+        [-0.19, 1.2, 0.85, 0],
+        [-0.08, 1.45, 0.79, 1],
+        [0.12, 1.48, 0.78, 1],
+        [0.44, 1.46, 0.78, 1],
+        [0.62, 1.38, 0.81, 1],
+        [0.8, 1.24, 0.87, 0],
+        [0.955, null, 0.9, 0]
+      ],
+      bPillars: [0.16],
+      spoiler: false,
+      rails: false,
+      chrome: false
+    },
+    suv: {
+      L: 4.76,
+      W: 2.02,
+      wb: 2.86,
+      wheelR: 0.42,
+      wheelW: 0.28,
+      boxy: 5.4,
+      shoulder: 0.065,
+      archGap: 0.075,
+      frontT: -0.9,
+      rearT: 0.93,
+      body: [
+        [-1, 0.86, 0.82, 0.3],
+        [-0.975, 0.92, 0.86, 0.34],
+        [-0.91, 1.01, 0.95, 0.29],
+        [-0.74, 1.05, 0.99, 0.26],
+        [-0.48, 1.07, 1, 0.26],
+        [-0.34, 1.09, 1, 0.26],
+        [0, 1.1, 1, 0.26],
+        [0.4, 1.11, 1, 0.26],
+        [0.66, 1.11, 0.99, 0.27],
+        [0.86, 1.09, 0.97, 0.3],
+        [0.96, 1.02, 0.9, 0.36],
+        [1, 0.9, 0.82, 0.32]
+      ],
+      glass: [
+        [-0.34, null, 0.92, 0],
+        [-0.22, 1.36, 0.87, 0],
+        [-0.1, 1.68, 0.82, 1],
+        [0.1, 1.7, 0.81, 1],
+        [0.5, 1.69, 0.81, 1],
+        [0.68, 1.62, 0.84, 1],
+        [0.86, 1.42, 0.88, 0],
+        [0.965, null, 0.92, 0]
+      ],
+      bPillars: [0.2, 0.5],
+      spoiler: false,
+      rails: true,
+      chrome: false
+    },
+    van: {
+      L: 4.62,
+      W: 1.92,
+      wb: 2.9,
+      wheelR: 0.36,
+      wheelW: 0.24,
+      boxy: 5.8,
+      shoulder: 0.05,
+      archGap: 0.065,
+      frontT: -0.9,
+      rearT: 0.93,
+      body: [
+        [-1, 0.92, 0.82, 0.34],
+        [-0.97, 1, 0.86, 0.34],
+        [-0.9, 1.1, 0.96, 0.29],
+        [-0.72, 1.16, 0.99, 0.26],
+        [-0.38, 1.18, 1, 0.26],
+        [-0.2, 1.19, 1, 0.26],
+        [0.2, 1.2, 1, 0.26],
+        [0.6, 1.2, 1, 0.26],
+        [0.86, 1.19, 0.99, 0.28],
+        [0.97, 1.1, 0.9, 0.36],
+        [1, 0.98, 0.82, 0.36]
+      ],
+      glass: [
+        [-0.38, null, 0.93, 0],
+        [-0.27, 1.42, 0.88, 0],
+        [-0.15, 1.74, 0.84, 1],
+        [0.2, 1.76, 0.84, 1],
+        [0.7, 1.75, 0.84, 1],
+        [0.9, 1.62, 0.88, 1],
+        [0.975, 1.28, 0.92, 0],
+        [0.99, null, 0.93, 0]
+      ],
+      bPillars: [0.26, 0.56],
+      spoiler: false,
+      rails: true,
+      chrome: false
+    }
+  };
+  function buildCar(opts = {}) {
+    const styleName = STYLES[opts.style] ? opts.style : opts.suv ? "suv" : "sedan";
+    const S = STYLES[styleName];
+    const lod = opts.lod === void 0 ? 0 : opts.lod;
+    const paint = opts.color || [0.76, 0.16, 0.12];
+    const paintDark = shade(paint, 0.66);
+    const trim = [0.085, 0.088, 0.095];
+    const well = [0.035, 0.036, 0.04];
+    const glass = [0.055, 0.075, 0.105];
+    const chrome = [0.8, 0.82, 0.85];
+    const plate = [0.93, 0.93, 0.89];
+    const lampF = [1, 0.96, 0.86];
+    const lampR = [1, 0.1, 0.07];
+    const HL = S.L / 2, HW = S.W / 2;
+    const MB = new MeshBuilder(lod ? 8192 : 24576);
+    const zF = -S.wb / 2, zR = S.wb / 2;
+    const Rarch = S.wheelR + S.archGap;
+    const archDepth = S.wheelW + 0.07;
+    const topAt = (t2) => profile(S.body.map((k) => [k[0], k[1]]), t2);
+    const hwAt = (t2) => profile(S.body.map((k) => [k[0], k[2]]), t2) * HW;
+    const botAt = (t2) => profile(S.body.map((k) => [k[0], k[3]]), t2);
+    const archTopAt = (z) => {
+      let m = -Infinity;
+      for (const zw of [zF, zR]) {
+        const dz = z - zw;
+        if (Math.abs(dz) < Rarch) m = Math.max(m, S.wheelR + Math.sqrt(Rarch * Rarch - dz * dz));
+      }
+      return m;
+    };
+    const END_ROUND = 0;
+    const bodyModsAt = (t2) => {
+      const y0 = botAt(t2), y1 = topAt(t2);
+      return (y) => (1 - S.shoulder * smooth(y1 - 0.15, y1, y)) * (1 - 0.085 * smooth(y0 + 0.22, y0, y));
+    };
+    const bodyRingAt = (z, M2) => {
+      const t2 = z / HL;
+      const y0 = botAt(t2), y1 = topAt(t2), hw = hwAt(t2);
+      const mods = bodyModsAt(t2);
+      const at = archTopAt(z);
+      const archK = at > -Infinity ? (y) => smooth(at + 0.025, at - 0.15, y) : null;
+      const endK = Math.max(smooth(0.86, 1, -t2), smooth(0.86, 1, t2));
+      const yMid = (y0 + y1) / 2;
+      const endSign = t2 < 0 ? -1 : 1;
+      const biasFn = endK > 1e-3 ? (y) => {
+        const low = smooth(yMid, y0, y);
+        return END_ROUND * HL * endK * (1 + 0.8 * low);
+      } : null;
+      return superRing(z, hw, y0, y1, S.boxy, M2, (y) => {
+        let f = mods(y);
+        if (archK) f *= 1 - archDepth / Math.max(0.3, hw) * archK(y);
+        return f;
+      }, biasFn, endSign);
+    };
+    const surfaceX = (t2, y) => {
+      const y0 = botAt(t2), y1 = topAt(t2), hw = hwAt(t2);
+      const yc = (y0 + y1) / 2, hh = Math.max(1e-3, (y1 - y0) / 2);
+      const s = clamp2((y - yc) / hh, -1, 1);
+      const x = hw * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(s), S.boxy)), 1 / S.boxy);
+      return x * bodyModsAt(t2)(y);
+    };
+    const M = lod ? 24 : 40;
+    const stations = [];
+    {
+      const BASE = lod ? 20 : 30;
+      for (let i = 0; i <= BASE; i++) {
+        const u = i / BASE;
+        const t2 = -1 + 2 * (u < 0.5 ? 0.5 * Math.pow(u * 2, 1.2) : 1 - 0.5 * Math.pow((1 - u) * 2, 1.2));
+        stations.push(t2 * HL);
+      }
+      const N = lod ? 8 : 12;
+      for (const zw of [zF, zR]) {
+        for (let k = 0; k <= N; k++) {
+          const z = zw + Rarch * Math.cos(Math.PI * k / N);
+          if (z > -HL + 0.02 && z < HL - 0.02) stations.push(z);
+        }
+      }
+      stations.sort((a, b) => a - b);
+    }
+    const zs = [];
+    for (const z of stations) {
+      if (!zs.length || z - zs[zs.length - 1] > 0.014) zs.push(z);
+    }
+    zs[0] = -HL;
+    zs[zs.length - 1] = HL;
+    const faceKind = (q) => {
+      const t2 = clamp2(q.cz / HL, -1, 1);
+      const y0 = botAt(t2);
+      if (q.cy < y0 + 0.035) return "well";
+      const at = archTopAt(q.cz);
+      if (at > -Infinity && Math.abs(q.nx) > 0.5) {
+        const rim = S.wheelR + 0.02;
+        if (q.cy < rim + 0.06 && q.cy > rim - 0.1) return "well";
+      }
+      return "paint";
+    };
+    const kindColor = (k) => k === "well" ? well : paint;
+    const bodyRows = zs.map((z) => bodyRingAt(z, M));
+    const bodyLoft = makeLoft(bodyRows, { i: Math.floor(zs.length * 0.45), j: 0, dir: [1, 0, 0] });
+    bodyLoft.emit(MB, {
+      color: (i, j, q) => kindColor(faceKind(q)),
+      mat: (i, j, q) => {
+        const k = faceKind(q);
+        return k === "head" || k === "tail" ? MAT_EMISSIVE : MAT_LIT;
+      }
+    });
+    capRing(MB, bodyRows[0], -1, paintDark, MAT_LIT);
+    capRing(MB, bodyRows[bodyRows.length - 1], 1, paintDark, MAT_LIT);
+    const G = S.glass;
+    const GM = lod ? 14 : 20;
+    const nSeg = lod ? 10 : 14;
+    const gT = [], gBase = [], gTop = [], gRows = [], gSegRoof = [];
+    for (let i = 0; i <= nSeg; i++) {
+      const u = i / nSeg;
+      const kf = u * (G.length - 1);
+      const k0 = Math.min(G.length - 2, Math.floor(kf)), kt = kf - k0;
+      const A = G[k0], B = G[k0 + 1];
+      const t2 = mix(A[0], B[0], kt);
+      const hwf = mix(A[2], B[2], kt);
+      const base = topAt(t2);
+      let yTop;
+      if (A[1] === null && B[1] === null) yTop = base + 0.03;
+      else if (A[1] === null) yTop = mix(base + 0.03, B[1], kt);
+      else if (B[1] === null) yTop = mix(A[1], base + 0.03, kt);
+      else yTop = mix(A[1], B[1], kt);
+      yTop = Math.max(base + 0.025, yTop);
+      gT.push(t2);
+      gBase.push(base);
+      gTop.push(yTop);
+      const hwB = hwf * HW * 0.95;
+      const hwT = Math.max(0.35, hwB - (0.135 + 0.035 * smooth(0.3, 1, (yTop - base) / 0.5)) * HW * 0.62);
+      gRows.push(trapRing(t2 * HL, hwB, hwT, base - 0.035, yTop, GM, 0.04));
+    }
+    for (let i = 0; i < nSeg; i++) {
+      const km = (i + 0.5) / nSeg * (G.length - 1);
+      const k = Math.min(G.length - 2, Math.floor(km));
+      gSegRoof.push(!!(G[k][3] && G[k + 1][3] && k > 0));
+    }
+    const bIdx = S.bPillars.map((bt) => {
+      let best = 0, bd = 1e9;
+      for (let i = 0; i <= nSeg; i++) {
+        const d = Math.abs(gT[i] - bt);
+        if (d < bd) {
+          bd = d;
+          best = i;
+        }
+      }
+      return best;
+    });
+    const roofT0 = gT.find((t2, i) => gTop[i] > gBase[i] + 0.12);
+    const roofT1 = [...gT].reverse().find((t2, i) => gTop[gT.length - 1 - i] > gBase[gT.length - 1 - i] + 0.12);
+    const glassKind = (i, j, q) => {
+      const t2 = q.cz / HL;
+      const segRoof = gSegRoof[Math.min(i, gSegRoof.length - 1)];
+      const len = Math.max(0.06, gTop[i] - gBase[i]);
+      const h = (q.cy - gBase[i]) / len;
+      const side = Math.abs(q.nx) > 0.3;
+      if (q.ny > 0.62) {
+        if (segRoof && t2 > roofT0 - 0.05 && t2 < roofT1 + 0.05) return "roof";
+        if (h < 0.08) return "basecoat";
+        return "glass";
+      }
+      if (side) {
+        if (t2 > roofT0 - 0.03 && t2 < roofT1 + 0.03 && (bIdx.includes(i) || bIdx.includes(i + 1))) return "pillarB";
+        if (h > 0.9) return "roof";
+        if (h < 0.06) return "basecoat";
+        return "glass";
+      }
+      if (h < 0.07) return "basecoat";
+      if (segRoof && q.ny > 0.35) return "roof";
+      return "glass";
+    };
+    const glassLoft = makeLoft(gRows, { i: 0, j: 0, dir: [1, 0, 0] });
+    glassLoft.emit(MB, {
+      color: (i, j, q) => {
+        const k = glassKind(i, j, q);
+        if (k === "glass") return glass;
+        if (k === "basecoat") return trim;
+        return paint;
+      },
+      mat: (i, j, q) => glassKind(i, j, q) === "glass" ? MAT_CARGLASS : MAT_LIT
+    });
+    const tailHw = hwAt(0.985), noseHw = hwAt(-0.985);
+    const roofY = Math.max(...gTop);
+    const roofHw = Math.max(...G.map((k) => k[2])) * HW;
+    const roofStartT = G.find((k) => k[3])[0];
+    const roofEndT = [...G].reverse().find((k) => k[3])[0];
+    const glassFrontT = G[0][0], glassRearT = G[G.length - 1][0];
+    const noseY0 = botAt(-1), noseY1 = topAt(-1), noseH = noseY1 - noseY0;
+    const noseMidY = (noseY0 + noseY1) / 2;
+    const noseHW = hwAt(-1);
+    const zF0 = -HL;
+    const grW = noseHW * 1.02, grH = noseH * 0.36;
+    MB.box(0, noseMidY + noseH * 0.02, zF0 + 0.02, grW, grH, 0.05, trim);
+    for (let k = -1; k <= 1; k++) {
+      MB.box(0, noseMidY + noseH * 0.02 + k * grH * 0.3, zF0 + 2e-3, grW * 0.9, 0.012, 0.04, S.chrome ? chrome : [0.16, 0.16, 0.18]);
+    }
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * noseHW * 0.62, noseMidY + noseH * 0.3, zF0 + 0.016, noseHW * 0.44, 0.038, 0.045, lampF, sgn * 0.18, { mat: MAT_EMISSIVE });
+      MB.box(sgn * noseHW * 0.86, noseMidY + noseH * 0.17, zF0 + 0.042, noseHW * 0.24, 0.024, 0.04, lampF, sgn * 0.72, { mat: MAT_EMISSIVE });
+      MB.box(sgn * noseHW * 0.99, noseMidY + noseH * 0.23, zF0 + 0.075, 0.055, 0.04, 0.04, [1, 0.52, 0.1], sgn * 1.25, { mat: MAT_EMISSIVE });
+    }
+    MB.box(0, noseY0 + noseH * 0.26, zF0 + 4e-3, 0.44, 0.095, 0.028, plate);
+    MB.box(0, noseY0 + noseH * 0.06, zF0 + 0.055, grW * 1.02, 0.07, 0.11, trim);
+    const tailY0 = botAt(1), tailY1 = topAt(1), tailH = tailY1 - tailY0;
+    const tailMidY = (tailY0 + tailY1) / 2;
+    const tailHW = hwAt(1);
+    const zR0 = HL;
+    MB.box(0, tailMidY + tailH * 0.3, zR0 - 0.02, tailHW * 1.5, 0.052, 0.06, lampR, 0, { mat: MAT_EMISSIVE });
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * tailHW * 0.7, tailMidY + tailH * 0.24, zR0 - 0.022, tailHW * 0.34, 0.12, 0.06, lampR, sgn * -0.3, { mat: MAT_EMISSIVE });
+    }
+    MB.box(0, tailY0 + tailH * 0.34, zR0 - 8e-3, 0.44, 0.095, 0.028, plate);
+    MB.box(0, tailY0 + 0.055, zR0 - 0.045, tailHW * 1.3, 0.095, 0.1, trim);
+    for (const sgn of [-1, 1]) MB.box(sgn * tailHW * 0.46, tailY0 + 0.06, zR0 - 0.05, 0.1, 0.05, 0.08, chrome);
+    if (S.chrome) MB.box(0, tailMidY + tailH * 0.4, zR0 - 8e-3, tailHW * 1.34, 0.018, 0.04, chrome);
+    const mirrorT = glassFrontT + 0.07;
+    const mirrorY = topAt(mirrorT) - 0.03;
+    const mirrorSideX = surfaceX(mirrorT, mirrorY);
+    for (const s of [-1, 1]) {
+      const mx = s * (mirrorSideX + 0.085);
+      MB.box(mx, mirrorY + 0.075, mirrorT * HL, 0.14, 0.07, 0.08, paint);
+      MB.box(s * (mirrorSideX + 0.015), mirrorY + 0.035, mirrorT * HL, 0.07, 0.035, 0.045, trim);
+      MB.box(mx - s * 8e-3, mirrorY + 0.075, mirrorT * HL + 0.042, 0.11, 0.055, 0.012, glass);
+    }
+    const strip = (yOff, thick, height, col, t0, t1, n) => {
+      for (let k = 0; k < n; k++) {
+        const tm = mix(t0, t1, (k + 0.5) / n);
+        const y = topAt(tm) + yOff;
+        if (y <= botAt(tm) + 0.03) continue;
+        const x = surfaceX(tm, y);
+        const z0 = mix(t0, t1, k / n) * HL, z1 = mix(t0, t1, (k + 1) / n) * HL;
+        const dx = surfaceX(mix(t0, t1, (k + 1) / n), y) - x;
+        const yaw = Math.atan2(dx, z1 - z0);
+        for (const s of [-1, 1]) MB.box(s * (x - thick * 0.35), y, (z0 + z1) / 2, thick, height, Math.abs(z1 - z0) + 0.015, col, s > 0 ? -yaw : yaw);
+      }
+    };
+    strip(-0.055, 0.028, 0.02, S.chrome ? chrome : trim, glassFrontT + 0.02, glassRearT - 0.02, 6);
+    const zRock0 = zF + Rarch + 0.02, zRock1 = zR - Rarch - 0.02;
+    for (let k = 0; k < 5; k++) {
+      const z0 = mix(zRock0, zRock1, k / 5), z1 = mix(zRock0, zRock1, (k + 1) / 5);
+      const zm = (z0 + z1) / 2, tm = zm / HL;
+      const y = botAt(tm) + 0.075;
+      const x = surfaceX(tm, y);
+      for (const s of [-1, 1]) MB.box(s * (x - 0.012), y, zm, 0.05, 0.1, Math.abs(z1 - z0) + 0.015, trim);
+    }
+    const handleTs = S.bPillars.map((bt) => bt - 0.085).concat([glassRearT - 0.085]);
+    for (const ht of handleTs) {
+      const y = topAt(ht) - 0.115;
+      const x = surfaceX(ht, y);
+      for (const s of [-1, 1]) MB.box(s * (x + 4e-3), y, ht * HL, 0.03, 0.036, 0.18, S.chrome ? chrome : trim);
+    }
+    const finT = roofEndT - 0.1;
+    MB.spire(0, roofY - 5e-3, finT * HL, 0.055, 0.13, paint, 4, Math.PI / 4);
+    if (S.spoiler) {
+      const sz = 0.985 * HL;
+      const sy = topAt(0.985) + 0.115;
+      MB.box(0, sy, sz - 0.1, tailHw * 1.58, 0.04, 0.22, paint);
+      for (const s of [-1, 1]) MB.box(s * tailHw * 0.58, sy - 0.07, sz - 0.09, 0.045, 0.12, 0.14, trim);
+    }
+    if (S.rails) {
+      const rx = roofHw * 0.74;
+      const z0 = (roofStartT + 0.05) * HL, z1 = (roofEndT - 0.04) * HL;
+      for (const s of [-1, 1]) {
+        MB.box(s * rx, roofY - 0.01, (z0 + z1) / 2, 0.05, 0.055, z1 - z0, trim);
+        MB.box(s * rx, roofY + 5e-3, z0 + 0.1, 0.065, 0.075, 0.1, trim);
+        MB.box(s * rx, roofY + 5e-3, z1 - 0.1, 0.065, 0.075, 0.1, trim);
+      }
     }
     if (opts.taxi) {
-      mb.box(0, ground + bodyH + 0.78, cabinZ, 0.56, 0.2, 0.22, [0.95, 0.82, 0.2], 0, { mat: MAT_EMISSIVE });
+      MB.box(0, roofY + 0.105, 0.06 * HL, 0.58, 0.17, 0.2, [1, 0.84, 0.25], 0, { mat: MAT_EMISSIVE });
+      MB.box(0, roofY + 0.015, 0.06 * HL, 0.46, 0.05, 0.24, trim);
     }
-    if (suv) {
-      for (const s of [-1, 1]) mb.box(s * w * 0.33, ground + bodyH + 0.78, cabinZ, 0.06, 0.07, len * 0.4, trim);
+    const trackHalf = HW - S.wheelW / 2 - 0.015;
+    const wheels = [];
+    for (const [z, front] of [[zF, true], [zR, false]]) {
+      for (const side of [-1, 1]) {
+        wheels.push({ x: side * trackHalf, y: S.wheelR, z, r: S.wheelR, w: S.wheelW, side, front });
+      }
     }
-    const vertices = mb.buildVertexArray().slice();
-    return {
-      vertices,
-      indices: null,
-      wheels: [
-        { x: -w * 0.5 + 0.04, y: wheelR, z: -len * 0.3, r: wheelR, side: -1 },
-        { x: w * 0.5 - 0.04, y: wheelR, z: -len * 0.3, r: wheelR, side: 1 },
-        { x: -w * 0.5 + 0.04, y: wheelR, z: len * 0.3, r: wheelR, side: -1 },
-        { x: w * 0.5 - 0.04, y: wheelR, z: len * 0.3, r: wheelR, side: 1 }
-      ]
-    };
+    if (opts.bakeWheels) {
+      const wm = buildWheel(S.wheelR, S.wheelW, { lod });
+      for (const w of wheels) appendTranslated(MB, wm.vertices, w.x, w.y, w.z, w.side < 0 ? Math.PI : 0);
+    }
+    return { vertices: MB.buildVertexArray().slice(), wheels, spec: S, style: styleName };
   }
-  function buildWheelMesh(r, width) {
-    const mb = new MeshBuilder(1024);
-    const tire = [0.07, 0.07, 0.08];
-    const hub = [0.7, 0.7, 0.73];
-    const S = 18, hw = width / 2;
-    const P = (x, y, z) => [x, y, z];
-    for (let j = 0; j < S; j++) {
-      const a0 = j / S * Math.PI * 2, a1 = (j + 1) / S * Math.PI * 2;
-      const y0 = Math.cos(a0) * r, z0 = Math.sin(a0) * r;
-      const y1 = Math.cos(a1) * r, z1 = Math.sin(a1) * r;
-      const n0 = [0, Math.cos(a0), Math.sin(a0)];
-      const n1 = [0, Math.cos(a1), Math.sin(a1)];
-      const pA = P(-hw, y0, z0), pB = P(hw, y0, z0), pC = P(hw, y1, z1), pD = P(-hw, y1, z1);
-      mb.pushVert(pA[0], pA[1], pA[2], n0[0], n0[1], n0[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
-      mb.pushVert(pC[0], pC[1], pC[2], n1[0], n1[1], n1[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
-      mb.pushVert(pB[0], pB[1], pB[2], n0[0], n0[1], n0[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
-      mb.pushVert(pA[0], pA[1], pA[2], n0[0], n0[1], n0[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
-      mb.pushVert(pD[0], pD[1], pD[2], n1[0], n1[1], n1[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
-      mb.pushVert(pC[0], pC[1], pC[2], n1[0], n1[1], n1[2], tire[0], tire[1], tire[2], 0, 0, MAT_LIT);
+  function appendTranslated(mb, verts, x, y, z, yaw) {
+    const c = Math.cos(yaw || 0), s = Math.sin(yaw || 0);
+    for (let i = 0; i < verts.length; i += 12) {
+      const px = verts[i], py = verts[i + 1], pz = verts[i + 2];
+      const nx = verts[i + 3], ny = verts[i + 4], nz = verts[i + 5];
+      mb.pushVert(
+        x + px * c + pz * s,
+        y + py,
+        z - px * s + pz * c,
+        nx * c + nz * s,
+        ny,
+        -nx * s + nz * c,
+        verts[i + 6],
+        verts[i + 7],
+        verts[i + 8],
+        verts[i + 9],
+        verts[i + 10],
+        verts[i + 11]
+      );
     }
-    for (const s of [-1, 1]) {
-      const x = s * hw;
-      const n = [s, 0, 0];
-      const hubR = r * 0.6;
+  }
+  function buildWheel(r, width, opts = {}) {
+    const lod = opts.lod || 0;
+    const mb = new MeshBuilder(2048);
+    const tire = [0.048, 0.049, 0.055];
+    const sidewall = [0.066, 0.067, 0.074];
+    const rim = [0.74, 0.76, 0.79];
+    const rimDark = [0.17, 0.18, 0.2];
+    const hub = [0.86, 0.87, 0.89];
+    const S = lod ? 14 : 20, hw = width / 2;
+    const R = r, rimR = r * 0.66, hubR = r * 0.19;
+    const prof = [
+      [-hw, rimR],
+      [-hw, R * 0.87],
+      [-hw * 0.84, R * 0.99],
+      [hw * 0.84, R * 0.99],
+      [hw, R * 0.87],
+      [hw, rimR]
+    ];
+    for (let p = 0; p < prof.length - 1; p++) {
+      const [x0, r0] = prof[p], [x1, r1] = prof[p + 1];
+      const dx = x1 - x0, dr = r1 - r0;
+      const nx = -dr, nr = dx;
+      const nl = Math.hypot(nx, nr) || 1;
       for (let j = 0; j < S; j++) {
         const a0 = j / S * Math.PI * 2, a1 = (j + 1) / S * Math.PI * 2;
-        const p0 = [x, Math.cos(a0) * r, Math.sin(a0) * r];
-        const p1 = [x, Math.cos(a1) * r, Math.sin(a1) * r];
-        if (s > 0) mb.tri([x, 0, 0], p0, p1, n, tire);
-        else mb.tri([x, 0, 0], p1, p0, n, tire);
-        const h0 = [x + s * 0.02, Math.cos(a0) * hubR, Math.sin(a0) * hubR];
-        const h1 = [x + s * 0.02, Math.cos(a1) * hubR, Math.sin(a1) * hubR];
-        if (s > 0) mb.tri([x + s * 0.02, 0, 0], h0, h1, n, hub);
-        else mb.tri([x + s * 0.02, 0, 0], h1, h0, n, hub);
-      }
-      for (let k = 0; k < 5; k++) {
-        const a = k / 5 * Math.PI * 2;
-        const px = x + s * 0.03, cy = Math.cos(a), cz = Math.sin(a);
-        const rx = -cz * 0.07, rz = cy * 0.07;
-        const a1 = [px, cy * hubR * 1.02, cz * hubR * 1.02];
-        const b1 = [px, cy * 0.15 + rx, cz * 0.15 + rz];
-        const c1 = [px, cy * 0.15 - rx, cz * 0.15 - rz];
-        if (s > 0) mb.tri(b1, c1, a1, n, tire);
-        else mb.tri(c1, b1, a1, n, tire);
+        const pA = [x0, Math.cos(a0) * r0, Math.sin(a0) * r0];
+        const pB = [x1, Math.cos(a0) * r1, Math.sin(a0) * r1];
+        const pC = [x1, Math.cos(a1) * r1, Math.sin(a1) * r1];
+        const pD = [x0, Math.cos(a1) * r0, Math.sin(a1) * r0];
+        const am = (a0 + a1) / 2;
+        const n0 = [nx / nl, nr / nl * Math.cos(a0), nr / nl * Math.sin(a0)];
+        const n1 = [nx / nl, nr / nl * Math.cos(a1), nr / nl * Math.sin(a1)];
+        const col = p === 0 || p === prof.length - 2 ? sidewall : tire;
+        const nRef = [nx / nl, Math.cos(am) * (nr / nl), Math.sin(am) * (nr / nl)];
+        quadSmooth(mb, pA, pB, pC, pD, n0, n0, n1, n1, nRef, col, MAT_LIT);
       }
     }
-    return { vertices: mb.buildVertexArray().slice(), indices: null };
+    for (const s of [-1, 1]) {
+      const xr = s * (hw - 0.012);
+      const n = [s, 0, 0];
+      ringDisc(mb, xr, s * 0.02, rimR, rimR * 0.9, rimDark, n, S);
+      ringDisc(mb, xr, s * 0.032, rimR * 1, rimR * 0.85, rim, n, S);
+      disc(mb, xr - s * 0.03, rimR * 0.86, rimDark, n, S);
+      for (let k = 0; k < 5; k++) {
+        const a = k / 5 * Math.PI * 2 + 0.2;
+        const halfW = 0.13;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const y0 = ca * hubR * 0.9, z0 = sa * hubR * 0.9;
+        const y1 = ca * rimR * 0.86, z1 = sa * rimR * 0.86;
+        const py = -sa * rimR * halfW, pz = ca * rimR * halfW;
+        const xf = xr + s * 0.022;
+        const A = [xf, y0 + py * 0.42, z0 + pz * 0.42];
+        const B = [xf, y1 + py, z1 + pz];
+        const C = [xf, y1 - py, z1 - pz];
+        const D = [xf, y0 - py * 0.42, z0 - pz * 0.42];
+        quadSmooth(mb, A, B, C, D, n, n, n, n, n, rim, MAT_LIT);
+      }
+      disc(mb, xr + s * 0.03, hubR, hub, n, 10);
+      disc(mb, xr + s * 0.04, hubR * 0.42, rimDark, n, 8);
+    }
+    return { vertices: mb.buildVertexArray().slice() };
   }
+  function quadSmooth(mb, a, b, c, d, na, nb, nc, nd, refN, col, mat) {
+    const raw = cross(sub(b, a), sub(c, a));
+    if (dot(raw, refN) >= 0) {
+      pushV(mb, a, na, col, mat);
+      pushV(mb, b, nb, col, mat);
+      pushV(mb, c, nc, col, mat);
+      pushV(mb, a, na, col, mat);
+      pushV(mb, c, nc, col, mat);
+      pushV(mb, d, nd, col, mat);
+    } else {
+      pushV(mb, a, na, col, mat);
+      pushV(mb, c, nc, col, mat);
+      pushV(mb, b, nb, col, mat);
+      pushV(mb, a, na, col, mat);
+      pushV(mb, d, nd, col, mat);
+      pushV(mb, c, nc, col, mat);
+    }
+  }
+  function disc(mb, x, r, col, n, segs) {
+    const S = segs || 16;
+    const cen = [x, 0, 0];
+    for (let j = 0; j < S; j++) {
+      const a0 = j / S * Math.PI * 2, a1 = (j + 1) / S * Math.PI * 2;
+      const p0 = [x, Math.cos(a0) * r, Math.sin(a0) * r];
+      const p1 = [x, Math.cos(a1) * r, Math.sin(a1) * r];
+      const raw = cross(sub(p0, cen), sub(p1, cen));
+      if (dot(raw, n) >= 0) mb.tri(cen, p0, p1, n, col, MAT_LIT);
+      else mb.tri(cen, p1, p0, n, col, MAT_LIT);
+    }
+  }
+  function ringDisc(mb, x, dx, rOuter, rInner, col, n, segs) {
+    const S = segs || 16;
+    const x2 = x + dx;
+    for (let j = 0; j < S; j++) {
+      const a0 = j / S * Math.PI * 2, a1 = (j + 1) / S * Math.PI * 2;
+      const o0 = [x, Math.cos(a0) * rOuter, Math.sin(a0) * rOuter];
+      const o1 = [x, Math.cos(a1) * rOuter, Math.sin(a1) * rOuter];
+      const i0 = [x2, Math.cos(a0) * rInner, Math.sin(a0) * rInner];
+      const i1 = [x2, Math.cos(a1) * rInner, Math.sin(a1) * rInner];
+      quadSmooth(mb, o0, o1, i1, i0, n, n, n, n, n, col, MAT_LIT);
+    }
+  }
+  var CAR_STYLES = Object.keys(STYLES);
+
+  // src/render/models.js
   function buildGateModel(halfWidth = 14, height = 7.5) {
     const mb = new MeshBuilder(1024);
     const post = [0.98, 0.98, 0.98];
@@ -3289,9 +3966,9 @@ void main() {
       const osc2 = ctx.createOscillator();
       osc2.type = "square";
       osc2.frequency.value = 82;
-      const sub = ctx.createOscillator();
-      sub.type = "triangle";
-      sub.frequency.value = 27;
+      const sub2 = ctx.createOscillator();
+      sub2.type = "triangle";
+      sub2.frequency.value = 27;
       const filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
       filter.frequency.value = 380;
@@ -3306,7 +3983,7 @@ void main() {
       g3.gain.value = 0.55;
       osc1.connect(g1);
       osc2.connect(g2);
-      sub.connect(g3);
+      sub2.connect(g3);
       g1.connect(filter);
       g2.connect(filter);
       g3.connect(filter);
@@ -3314,7 +3991,7 @@ void main() {
       gain.connect(this.gainGroups.engine);
       osc1.start();
       osc2.start();
-      sub.start();
+      sub2.start();
       const noiseBuf = this._noiseBuffer(2);
       const noise = ctx.createBufferSource();
       noise.buffer = noiseBuf;
@@ -3343,7 +4020,7 @@ void main() {
       sf.connect(sg);
       sg.connect(this.gainGroups.sfx);
       skid.start();
-      this.engine = { osc1, osc2, sub, filter, gain, noise, nf, ng, skid, sf, sg };
+      this.engine = { osc1, osc2, sub: sub2, filter, gain, noise, nf, ng, skid, sf, sg };
     }
     _buildAmbient() {
       const ctx = this.ctx;
@@ -3700,9 +4377,10 @@ void main() {
     renderer.resize(window.innerWidth, window.innerHeight, window.devicePixelRatio || 1);
     renderer.uploadWorld(world);
     renderer.uploadSkyline(world.skyline, world.skyline ? world.skyline.extent : 820);
-    const playerModel = buildCarModel({ color: [0.76, 0.16, 0.12] });
+    const PLAYER_STYLE = "sport";
+    const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.78, 0.13, 0.1] });
     renderer.uploadMesh("player", playerModel.vertices);
-    const wheelM = buildWheelMesh(0.34, 0.24);
+    const wheelM = buildWheel(playerModel.spec.wheelR, playerModel.spec.wheelW);
     renderer.uploadMesh("wheel", wheelM.vertices);
     const gateM = buildGateModel(14, 7.2);
     renderer.uploadMesh("gate", gateM.vertices);
@@ -3710,19 +4388,27 @@ void main() {
     renderer.uploadMesh("lantern", lanternM.vertices);
     const lampM = buildLampModel();
     renderer.uploadMesh("lamp", lampM.vertices);
-    const trafficRng = rngFor("traffic-models", 3);
     const trafficColors = [
-      [0.86, 0.86, 0.84],
-      [0.6, 0.62, 0.66],
-      [0.2, 0.32, 0.52],
-      [0.56, 0.2, 0.15],
-      [0.28, 0.44, 0.3],
-      [0.88, 0.72, 0.3],
-      [0.95, 0.82, 0.25],
-      [0.74, 0.66, 0.54]
+      [0.88, 0.88, 0.86],
+      // white sedan
+      [0.58, 0.61, 0.66],
+      // silver SUV
+      [0.16, 0.28, 0.5],
+      // blue hatch
+      [0.6, 0.16, 0.13],
+      // red sport
+      [0.22, 0.4, 0.28],
+      // green SUV
+      [0.93, 0.8, 0.28],
+      // yellow taxi (van)
+      [0.9, 0.74, 0.2],
+      // yellow taxi (sedan)
+      [0.7, 0.64, 0.54]
+      // beige van
     ];
+    const trafficStyles = ["sedan", "suv", "hatch", "sport", "suv", "van", "sedan", "van"];
     for (let i = 0; i < 8; i++) {
-      const m = buildCarModel({ color: trafficColors[i], taxi: i === 6, suv: i === 1 || i === 4 });
+      const m = buildCar({ style: trafficStyles[i], color: trafficColors[i], taxi: i === 5 || i === 6, bakeWheels: true });
       renderer.uploadMesh("traffic" + i, m.vertices);
     }
     const particles = new Particles(700);

@@ -1,6 +1,6 @@
 {
   "name": "sahra-city-driver",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "private": true,
   "description": "Sahra City Driver — a procedural WebGL 2 desert-medina driving game (standalone single file).",
   "type": "module",
