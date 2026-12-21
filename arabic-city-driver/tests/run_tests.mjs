@@ -28,6 +28,8 @@ const { buildCity, buildTrafficLanes } = await import('../src/world/city.js');
 const { createCarState, stepCar, resetCar, CAR, isOffroad } = await import('../src/sim/car.js');
 const trialMod = await import('../src/sim/timeTrial.js');
 const trafficMod = await import('../src/sim/traffic.js');
+const pedMod = await import('../src/sim/pedestrians.js');
+const pedMesh = await import('../src/render/ped_mesh.js');
 const camMod = await import('../src/sim/camera.js');
 const envMod = await import('../src/render/env.js');
 const { MeshBuilder, STRIDE } = await import('../src/render/mesh.js');
@@ -477,6 +479,195 @@ await test('traffic yields and honks when blocked by the player, and bumps push 
   player.x = c.x; player.z = c.z;
   const evs = trafficMod.stepTraffic(tr, player, 1 / 60);
   assert.ok(evs.some((e) => e.type === 'bump') || Math.hypot(player.x - c.x, player.z - c.z) > 1);
+});
+
+// ================================================================ pedestrians
+section('sim/pedestrians');
+await test('population: >= 100 pedestrians, deterministic for a seed, 1-3 per block', () => {
+  const a = pedMod.createPedestrians(L, rngMod.rngFor('peds', 1), rngMod.rngFor('peds-step', 1));
+  const b = pedMod.createPedestrians(L, rngMod.rngFor('peds', 1), rngMod.rngFor('peds-step', 1));
+  assert.ok(a.list.length >= 100, 'count=' + a.list.length);
+  assert.equal(a.list.length, b.list.length);
+  const perBlock = new Map();
+  for (const p of a.list) {
+    const key = p.bx * 100 + p.bz;
+    perBlock.set(key, (perBlock.get(key) || 0) + 1);
+    assert.ok(p.bx >= 0 && p.bx < L.GRID && p.bz >= 0 && p.bz < L.GRID);
+  }
+  assert.equal(perBlock.size, L.GRID * L.GRID, 'every block has at least one walker');
+  for (const n of perBlock.values()) assert.ok(n >= 1 && n <= 3, 'per-block count ' + n);
+  // same seed → identical positions after stepping
+  for (let i = 0; i < 60; i++) { pedMod.stepPedestrians(a, null, 1 / 60); pedMod.stepPedestrians(b, null, 1 / 60); }
+  a.list.forEach((p, i) => {
+    assert.ok(Math.abs(p.x - b.list[i].x) < 1e-9 && Math.abs(p.z - b.list[i].z) < 1e-9, 'deterministic');
+  });
+  // a different seed gives a different crowd
+  const c = pedMod.createPedestrians(L, rngMod.rngFor('peds', 2), rngMod.rngFor('peds-step', 2));
+  assert.ok(c.list.some((p, i) => Math.abs(p.x - a.list[i].x) > 0.01 || a.list.length !== c.list.length || Math.abs(p.inset - a.list[i].inset) > 1e-6), 'seed changes the crowd');
+});
+await test('walkers move along their block sidewalks and stay in the city', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 3), rngMod.rngFor('peds-step', 3));
+  const start = st.list.map((p) => ({ x: p.x, z: p.z }));
+  for (let i = 0; i < 600; i++) pedMod.stepPedestrians(st, null, 1 / 60); // 10 s
+  let moved = 0, crossed = 0;
+  st.list.forEach((p, i) => {
+    assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.h) && Number.isFinite(p.phase));
+    const d = Math.hypot(p.x - start[i].x, p.z - start[i].z);
+    if (d > 2.0) moved++;
+    if (p.crossings > 0) crossed++;
+    // the walker is either on its block's sidewalk ring (±dodge) or on the road along a zebra line
+    const ring = p.ring;
+    const near = (v, base) => Math.abs(v - base) <= pedMod.PED.evadeMax + 0.02;
+    const onRingX = (near(p.x, ring.xL) || near(p.x, ring.xR)) && p.z >= ring.zT - 0.02 && p.z <= ring.zB + 0.02;
+    const onRingZ = (near(p.z, ring.zT) || near(p.z, ring.zB)) && p.x >= ring.xL - 0.02 && p.x <= ring.xR + 0.02;
+    const onCrossing = p.mode === 'cross';
+    assert.ok(onRingX || onRingZ || onCrossing, `ped ${p.id} left the sidewalk: ${p.x.toFixed(2)},${p.z.toFixed(2)} (${p.mode})`);
+    if (onCrossing) {
+      // crossing is a straight axis-aligned line between the two rings
+      const c = p.cross;
+      const onLine = Math.abs(c.x - c.tx) < 0.01 ? Math.abs(p.x - c.x) <= 0.25 : Math.abs(p.z - c.z) <= 0.25;
+      assert.ok(onLine, 'crossing deviated from the zebra line: ' + p.x + ',' + p.z);
+    }
+  });
+  assert.ok(moved > st.list.length * 0.6, 'moved=' + moved + '/' + st.list.length);
+  assert.ok(crossed > 2, 'some walkers use the zebra crossings: ' + crossed);
+});
+await test('crosswalk links connect adjacent blocks through the road gap', () => {
+  const links = pedMod.buildPedLinks(L, 4, 4, 0.8);
+  assert.ok(links.length >= 6);
+  for (const lk of links) {
+    const ring = pedMod.makeRing(L, 4, 4, 0.8);
+    assert.ok(Math.abs(pedMod.ringArc(ring, lk.x, lk.z) - lk.s) < 1e-6, 'link take-off sits on the ring');
+    assert.ok(Math.abs(Math.abs(lk.toBx - 4) + Math.abs(lk.toBz - 4)) === 1, 'target is a neighbour block');
+    // straight across the 16 m road: 16 + 2*inset
+    const span = Math.hypot(lk.tx - lk.x, lk.tz - lk.z);
+    assert.ok(Math.abs(span - (16 + 2 * 0.8)) < 1e-6, 'span=' + span);
+    // target lies on the neighbour's ring
+    const tr = pedMod.makeRing(L, lk.toBx, lk.toBz, 0.8);
+    assert.ok(Math.abs(pedMod.ringArc(tr, lk.tx, lk.tz) - lk.toS) < 1e-6, 'target sits on the neighbour ring');
+  }
+  // border blocks only link to existing neighbours
+  for (const [bx, bz] of [[0, 0], [L.GRID - 1, 0], [0, L.GRID - 1], [L.GRID - 1, L.GRID - 1]]) {
+    for (const lk of pedMod.buildPedLinks(L, bx, bz, 0.8)) {
+      assert.ok(lk.toBx >= 0 && lk.toBx < L.GRID && lk.toBz >= 0 && lk.toBz < L.GRID);
+    }
+  }
+});
+await test('a car passing close makes walkers dodge aside and hurry', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 5), rngMod.rngFor('peds-step', 5));
+  const p = st.list[0];
+  const car = { x: p.x, z: p.z, speed: 12 };
+  let maxOff = 0, hurried = false;
+  for (let i = 0; i < 30; i++) {
+    // the car shadows the walker at arm's length, like a close pass
+    const f = math.headingVec(p.h);
+    car.x = p.x + f.x * 1.6 - f.z * 0.6; car.z = p.z + f.z * 1.6 + f.x * 0.6;
+    pedMod.stepPedestrians(st, car, 1 / 60);
+    maxOff = Math.max(maxOff, Math.hypot(p.ox, p.oz));
+    if (p.hurry > 0 || p.speed > p.baseSpeed * 1.15) hurried = true;
+  }
+  assert.ok(p.alert > 0, 'alerted');
+  assert.ok(maxOff > 0.03 && maxOff <= pedMod.PED.evadeMax + 1e-6, 'dodge offset ' + maxOff);
+  assert.ok(hurried, 'hurried away from the car');
+  // the dodge springs back once the car has gone
+  for (let i = 0; i < 240; i++) pedMod.stepPedestrians(st, null, 1 / 60);
+  assert.ok(Math.hypot(p.ox, p.oz) < 0.01, 'dodge springs back');
+});
+
+// ================================================================ pedestrian meshes
+section('render/ped_mesh');
+await test('pedestrian templates: fixed vertex budget, unit normals, consistent winding', () => {
+  const looks = [];
+  const rng = rngMod.rngFor('tmpl', 4);
+  const seen = new Set();
+  for (let i = 0; i < 300 && seen.size < 12; i++) {
+    const l = pedMod.makePedLook(rng);
+    const k = l.style + '/' + l.headwear;
+    if (seen.has(k)) continue;
+    seen.add(k); looks.push(l);
+  }
+  for (const look of looks) {
+    const t = pedMesh.buildPedTemplate(look);
+    assert.equal(t.verts.length, pedMesh.PED_VERTS * 12, look.style + ' vertex budget');
+    assert.ok(t.used <= pedMesh.PED_VERTS);
+    const v = t.verts;
+    let minY = 9, maxY = -9, minX = 9, maxX = -9, minZ = 9, maxZ = -9;
+    for (let i = 0; i < t.used; i++) {
+      const o = i * 12;
+      for (const k of [0, 1, 2, 3, 4, 5, 6, 7, 8]) assert.ok(Number.isFinite(v[o + k]));
+      const nl = Math.hypot(v[o + 3], v[o + 4], v[o + 5]);
+      assert.ok(Math.abs(nl - 1) < 0.02, look.style + ' normal unit: ' + nl);
+      minY = Math.min(minY, v[o + 1]); maxY = Math.max(maxY, v[o + 1]);
+      minX = Math.min(minX, v[o]); maxX = Math.max(maxX, v[o]);
+      minZ = Math.min(minZ, v[o + 2]); maxZ = Math.max(maxZ, v[o + 2]);
+    }
+    assert.ok(minY >= -0.06 && minY < 0.08, look.style + ' feet on the ground: ' + minY);
+    assert.ok(maxY > 1.55 && maxY < 1.95, look.style + ' adult height: ' + maxY);
+    assert.ok(maxX - minX < 0.8 && maxZ - minZ < 0.7, look.style + ' footprint sane');
+    // winding agrees with the stored normal (front faces outward CCW)
+    let ok = 0, bad = 0;
+    for (const k of Object.keys(t.parts)) {
+      const part = t.parts[k];
+      if (k === 'pad') continue;
+      for (let i = part.start; i + 2 < part.end; i += 3) {
+        const g = (j) => [v[j * 12], v[j * 12 + 1], v[j * 12 + 2]];
+        const a = g(i), b = g(i + 1), c = g(i + 2);
+        const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+        const d = n[0] * v[i * 12 + 3] + n[1] * v[i * 12 + 4] + n[2] * v[i * 12 + 5];
+        if (Math.abs(d) < 1e-12) continue;
+        if (d > 0) ok++; else bad++;
+      }
+    }
+    assert.ok(bad === 0 && ok > 150, look.style + ' winding: ok=' + ok + ' bad=' + bad);
+  }
+});
+await test('CPU skinning: legs and arms swing with the walk cycle, batch stays finite', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 8), rngMod.rngFor('peds-step', 8));
+  const p = st.list[0];
+  const tmpl = pedMesh.buildPedTemplate(p.look);
+  const batch = { data: new Float32Array(pedMesh.PED_ACTIVE * pedMesh.PED_VERTS * 12), buffer: { count: 0 } };
+  const active = new Int32Array(pedMesh.PED_ACTIVE);
+  const cam = { eye: [p.x, 1.4, p.z + 3], fwd: { x: 0, z: -1 } };
+  const footZ = (phase, tag = 'footR') => {
+    p.phase = phase; p.amp = 1; p.speed = 1.4; p.hurry = 0;
+    pedMesh.skinPeds(batch, [tmpl, ...Array.from({ length: st.list.length - 1 }, () => tmpl)], st.list, cam, active);
+    const k = Array.from(active).indexOf(0);
+    assert.ok(k >= 0, 'ped 0 selected');
+    const part = tmpl.parts[tag];
+    const o = (k * pedMesh.PED_VERTS + part.start) * 12;
+    // relative to the ped, in ped-local space (h = the ped's heading)
+    const dx = batch.data[o] - p.x, dz = batch.data[o + 2] - p.z;
+    const c = Math.cos(p.h), s = Math.sin(p.h);
+    const lx = c * dx + s * dz, lz = -s * dx + c * dz; // inverse of the yaw rotation
+    return { lx, lz, y: batch.data[o + 1] };
+  };
+  const fwd = footZ(Math.PI / 2, 'footL'), back = footZ(Math.PI / 2, 'footR'), c = footZ(0, 'footL');
+  const a = fwd, b = back;
+  assert.ok(a.lz < -0.15, 'leading foot reaches forward (-Z): ' + a.lz);
+  assert.ok(b.lz > 0.15, 'trailing foot is behind (+Z): ' + b.lz);
+  assert.ok(Math.abs(c.lz) < Math.abs(a.lz), 'feet pass each other mid-stride');
+  assert.ok(a.y > 0.08 && a.y < 0.5, 'foot lifts: ' + a.y);
+  // whole batch finite and inside the draw radius
+  const n = pedMesh.skinPeds(batch, st.list.map((q) => pedMesh.buildPedTemplate(q.look)), st.list, cam, active);
+  assert.ok(n > 0 && n <= pedMesh.PED_ACTIVE);
+  assert.equal(batch.buffer.count, n * pedMesh.PED_VERTS);
+  for (let i = 0; i < n * pedMesh.PED_VERTS * 12; i++) assert.ok(Number.isFinite(batch.data[i]));
+  for (let k = 0; k < n; k++) {
+    const q = st.list[active[k]];
+    assert.ok(Math.hypot(q.x - cam.eye[0], q.z - cam.eye[2]) <= pedMesh.PED_DRAW_RADIUS + 1);
+  }
+});
+await test('pedestrian contact shadows pack 6 vertices per drawn walker', () => {
+  const batch = { data: new Float32Array(pedMesh.PED_ACTIVE * pedMesh.PED_BLOB_VERTS * 12), buffer: { count: 0 } };
+  const list = [{ x: 2, y: 0.14, z: 3, look: { build: 1 } }, { x: -5, y: 0.05, z: 1, look: { build: 0.9 } }];
+  const n = pedMesh.buildPedBlobs(batch, list, Int32Array.from([0, 1]), 2);
+  assert.equal(n, 12);
+  assert.equal(batch.buffer.count, 12);
+  for (let i = 0; i < 12; i++) {
+    assert.equal(batch.data[i * 12 + 11], 12, 'MAT_BLOB flag');
+    assert.ok(batch.data[i * 12 + 4] > 0.9, 'up normal');
+  }
 });
 
 // ================================================================ camera

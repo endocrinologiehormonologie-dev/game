@@ -299,6 +299,32 @@ await test('lantern pickup is collected, counted, and saved', async () => {
   assert(res.found >= 1, 'found=' + res.found);
   assert(res.stored.includes(res.id), 'not persisted: ' + JSON.stringify(res.stored));
 });
+await test('pedestrians populate the sidewalks, walk, and are drawn in one batch', async () => {
+  const info = await page.evaluate(async () => {
+    const S = window.__SCD;
+    // park the car where a few walkers are so the draw path is exercised
+    const near = S.peds.list.slice().sort((a, b) => Math.hypot(a.x - S.car.x, a.z - S.car.z) - Math.hypot(b.x - S.car.x, b.z - S.car.z))[0];
+    S.car.x = near.x; S.car.z = near.z + 12; S.car.vx = 0; S.car.vz = 0; S.car.h = 0;
+    const before = S.peds.list.map((p) => ({ x: p.x, z: p.z }));
+    await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(res))));
+    await new Promise((r) => setTimeout(r, 400));
+    const after = S.peds.list.map((p) => ({ x: p.x, z: p.z }));
+    let moved = 0;
+    for (let i = 0; i < before.length; i++) if (Math.hypot(after[i].x - before[i].x, after[i].z - before[i].z) > 0.05) moved++;
+    const stats = { ...S.renderer.stats };
+    return {
+      count: S.peds.list.length, moved, stats,
+      batchCount: S.pedBatch.buffer.count, hasMesh: !!S.renderer.vaos.peds, hasBlob: !!S.renderer.vaos.pedblob,
+      finite: S.peds.list.every((p) => Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.h)),
+    };
+  });
+  assert(info.count >= 100, 'pedestrian count=' + info.count);
+  assert(info.moved > 3, 'walkers moved: ' + info.moved);
+  assert(info.finite, 'non-finite pedestrian state');
+  assert(info.hasMesh && info.hasBlob, 'pedestrian meshes not uploaded');
+  assert(info.batchCount > 0, 'no pedestrians skinned into the draw batch');
+  assert(info.stats.drawCalls > 10, 'draw calls=' + info.stats.drawCalls);
+});
 await test('quality change resizes the backing canvas and keeps rendering', async () => {
   await page.keyboard.press('Escape'); // pause → menu
   await new Promise((r) => setTimeout(r, 300));

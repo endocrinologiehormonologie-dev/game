@@ -66,6 +66,13 @@ devices (can be forced in Settings).
 - **Arcade physics** — 120 Hz fixed-step bicycle model: speed-faded steering,
   lateral grip, handbrake drift, collisions against ~1,150 colliders via a spatial
   hash, off-road grip loss, and AI traffic that yields, brakes and honks.
+- **Pedestrian NPCs** — 150+ walkers (in thobes, abayas, casual clothes and as
+  children) stroll the sidewalks block by block, pause, use the painted zebra
+  crossings to hop to neighbouring blocks, and dodge/hurry when your car comes
+  close. Each body is a rigged 786-vertex low-poly human with a CGI walk cycle
+  (swinging arms and legs, knee/ankle bend, torso twist and lean, robe sway)
+  posed on the CPU; the 48 nearest are packed into one dynamic vertex buffer
+  and drawn in a single call, casting real sun shadows and soft contact blobs.
 - **Time trial** — direction-aware gate crossing (you must drive through the
   gate the right way), live HUD compass arrow to the active gate, lap timer,
   best lap persisted in `localStorage`, wrong-way warning.
@@ -90,12 +97,12 @@ arabic-city-driver/
 │   ├── main.js           ← game loop, state machine, input, glue
 │   ├── core/             ← math, rng, i18n, storage, audio (pure, tested)
 │   ├── world/            ← layout, city generator, skyline field (pure, tested)
-│   ├── sim/              ← car physics, time trial, traffic, camera (pure, tested)
-│   ├── render/           ← shaders, renderer, mesh builder, models, env
+│   ├── sim/              ← car physics, time trial, traffic, pedestrians, camera (pure, tested)
+│   ├── render/           ← shaders, renderer, mesh builder, models, ped_mesh, env
 │   └── ui/hud.js         ← HUD, minimap, banner
 └── tests/
-    ├── run_tests.mjs     ← 57 pure-logic tests (Node, no browser)
-    └── e2e.mjs           ← 18 end-to-end checks in headless Chromium (optional)
+    ├── run_tests.mjs     ← 66 pure-logic tests (Node, no browser)
+    └── e2e.mjs           ← 19 end-to-end checks in headless Chromium (optional)
 ```
 
 ## Build & test
@@ -130,8 +137,14 @@ CHROME_BIN=/usr/bin/chromium node tests/e2e.mjs
   channel; detail is procedural in the shader, so no textures are loaded.
 - **Ground**: a 10 m sand grid with holes cut around every collider — roads are
   drawn above it without z-fighting at grazing angles.
+- **Pedestrians**: `sim/pedestrians.js` keeps the pure walking simulation
+  (ring arc-length + crosswalk mode + car dodge); `render/ped_mesh.js` builds
+  one rest-pose template per look and poses rigid parts with 3×3 rotations
+  into a `Float32Array` each frame. The batch is uploaded with
+  `renderer.updateMesh('peds', …)` and drawn with `drawMesh('peds', identity,
+  { first, count })`; the shadow pass draws the same range via `shadowExtras`.
 - **Shadows**: `renderer.renderShadowPass` renders the city chunks (and the
-  vehicles registered in `renderer.shadowExtras`) into a 2048² depth texture
+  vehicles and pedestrians registered in `renderer.shadowExtras`) into a 2048² depth texture
   from an orthographic light camera that follows the view target; the world
   shader samples it with 9-tap PCF. The baked 96×96 skyline height field is
   still used for distant ambient occlusion toward the sun.

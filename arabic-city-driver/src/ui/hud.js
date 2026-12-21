@@ -124,6 +124,15 @@ export class Minimap {
         ctx.strokeStyle = 'rgba(0,0,0,0.45)'; ctx.lineWidth = 0.8; ctx.stroke();
       }
     }
+    // pedestrians: tiny warm dots along the sidewalks
+    if (state.peds) {
+      ctx.fillStyle = '#f6dcb0';
+      for (const pd of state.peds) {
+        ctx.beginPath();
+        ctx.arc(o(pd.x), o(pd.z), 1.05, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
     // traffic
     ctx.fillStyle = '#ecf0f5';
     for (const tr of state.traffic || []) {

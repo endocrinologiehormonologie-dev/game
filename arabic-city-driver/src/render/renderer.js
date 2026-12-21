@@ -186,10 +186,13 @@ export class Renderer {
         const ex = extras[i];
         const mesh = this.vaos[ex.name];
         if (!mesh) continue;
+        const first = ex.first || 0;
+        const count = ex.count === undefined ? mesh.count - first : ex.count;
+        if (count <= 0) continue;
         gl.uniformMatrix4fv(sh.u.uModel, false, ex.model);
         gl.bindVertexArray(mesh.vao);
         if (mesh.indexCount) gl.drawElements(mesh.mode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
-        else gl.drawArrays(mesh.mode, 0, mesh.count);
+        else gl.drawArrays(mesh.mode, first, count);
       }
     }
     gl.uniformMatrix4fv(sh.u.uModel, false, mat4Identity());
@@ -245,13 +248,13 @@ export class Renderer {
   }
 
   /** Upload a dynamic mesh (vertices + optional element indices). */
-  uploadMesh(name, vertices, indices) {
+  uploadMesh(name, vertices, indices, dynamic) {
     const gl = this.gl;
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
     const vbo = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-    gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, vertices, dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     const S = 12 * 4;
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
     gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 12);
@@ -266,9 +269,21 @@ export class Renderer {
       indexCount = indices.length;
     }
     gl.bindVertexArray(null);
-    const mesh = { vao, vbo, ibo, count: vertices.length / 12, indexCount, mode: gl.TRIANGLES };
+    const mesh = { vao, vbo, ibo, count: vertices.length / 12, indexCount, mode: gl.TRIANGLES, cap: vertices.length };
     this.vaos[name] = mesh;
     return mesh;
+  }
+
+  /** Re-upload the vertex data of a dynamic mesh (same or smaller byte length). */
+  updateMesh(name, vertices) {
+    const gl = this.gl;
+    const mesh = this.vaos[name];
+    if (!mesh) return;
+    const bytes = vertices.byteLength;
+    if (bytes > mesh.cap) { mesh.cap = bytes; gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo); gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.DYNAMIC_DRAW); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices);
+    mesh.count = vertices.length / 12;
   }
 
   setQuality(q) {
@@ -454,11 +469,16 @@ export class Renderer {
     const prog = gl.getParameter(gl.CURRENT_PROGRAM);
     const isWorld = prog === w.prog;
     if (o.blend && isWorld) gl.enable(gl.BLEND);
-    if (mesh.indexCount) gl.drawElements(mesh.mode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
-    else gl.drawArrays(mesh.mode, 0, mesh.count);
+    if (mesh.indexCount) {
+      gl.drawElements(mesh.mode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+    } else {
+      const first = o.first || 0;
+      const count = o.count === undefined ? mesh.count - first : Math.min(o.count, mesh.count - first);
+      if (count > 0) gl.drawArrays(mesh.mode, first, count);
+    }
     if (o.blend && isWorld) gl.disable(gl.BLEND);
     this.stats.drawCalls++;
-    this.stats.triangles += (mesh.indexCount ? mesh.indexCount : mesh.count) / 3;
+    this.stats.triangles += (mesh.indexCount ? mesh.indexCount : (o.count === undefined ? mesh.count : o.count)) / 3;
     gl.bindVertexArray(null);
     if (o.blend) { gl.disable(gl.BLEND); gl.depthMask(true); }
     if (o.noCull) gl.enable(gl.CULL_FACE);

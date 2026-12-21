@@ -4,7 +4,7 @@
 import {
   clamp, damp, wrapAngle, formatTime, headingVec, mat4FromYaw, mat4Mul, mat4RotX, mat4Translate, mat4Identity,
 } from './core/math.js';
-import { rngFor, rngRange, rngPick } from './core/rng.js';
+import { rngFor, rngRange, rngPick, mulberry32 } from './core/rng.js';
 import { t as tr, detectLang } from './core/i18n.js';
 import {
   loadSettings, saveSettings, sanitizeSettings, loadBestLap, saveBestLap, loadLanterns, saveLanterns,
@@ -16,6 +16,10 @@ import {
   createTrialState, startTrial, updateTrial, checkpointBearing, createLanternState, updateLanterns, wrongWay,
 } from './sim/timeTrial.js';
 import { createTraffic, stepTraffic } from './sim/traffic.js';
+import { createPedestrians, stepPedestrians } from './sim/pedestrians.js';
+import {
+  buildPedTemplates, skinPeds, buildPedBlobs, PED_VERTS, PED_ACTIVE, PED_BLOB_VERTS,
+} from './render/ped_mesh.js';
 import { createCamera, snapCamera, updateCamera, cycleCamera, setCameraMode, CAMERA_MODES } from './sim/camera.js';
 import { createEnvironment, stepEnvironment, viewEnvironment } from './render/env.js';
 import { Renderer } from './render/renderer.js';
@@ -107,6 +111,52 @@ function boot() {
   const worldForSim = { hash: world.hash, bound: 880, roadBounds };
   const car = createCarState(layout.spawn.x, layout.spawn.z, layout.spawn.h);
   const traffic = createTraffic(world.lanes, rngFor('traffic', 7));
+  // ---- pedestrians: 1-3 walkers per block, skinned on the CPU into one
+  // dynamic vertex buffer (single draw call + single sun-shadow draw).
+  const peds = createPedestrians(layout, rngFor('peds', 11), mulberry32(0x5eed));
+  const pedTemplates = buildPedTemplates(peds.list);
+  const pedBatch = {
+    data: new Float32Array(PED_ACTIVE * PED_VERTS * 12),
+    buffer: { vao: null, vbo: null, count: 0 },
+  };
+  {
+    const gl = renderer.gl;
+    const vao = gl.createVertexArray();
+    const vbo = gl.createBuffer();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, pedBatch.data.byteLength, gl.DYNAMIC_DRAW);
+    const S = 12 * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, S, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, S, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, S, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, S, 36);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 1, gl.FLOAT, false, S, 44);
+    gl.bindVertexArray(null);
+    // zero-length placeholder upload so the renderer VAO exists; real data is
+    // streamed with updateMesh every frame.
+    renderer.uploadMesh('peds', new Float32Array(12), null, true);
+    const m = renderer.vaos.peds;
+    gl.deleteVertexArray(m.vao);
+    m.vao = vao; m.vbo = vbo; m.cap = pedBatch.data.byteLength; m.count = 0;
+    pedBatch.buffer.vao = vao; pedBatch.buffer.vbo = vbo;
+    // per-pedestrian soft contact-shadow quads: a dynamic mesh in the world
+    // vertex format (MAT_BLOB), streamed every frame and drawn with drawMesh
+    pedBatch.blob = {
+      data: new Float32Array(PED_ACTIVE * PED_BLOB_VERTS * 12),
+      buffer: { vao: null, vbo: null, count: 0 },
+    };
+    renderer.uploadMesh('pedblob', new Float32Array(12), null, true);
+    const bm = renderer.vaos.pedblob;
+    gl.bindBuffer(gl.ARRAY_BUFFER, bm.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, pedBatch.blob.data.byteLength, gl.DYNAMIC_DRAW);
+    bm.cap = pedBatch.blob.data.byteLength; bm.count = 0;
+    pedBatch.blob.buffer = bm;
+  }
+  const pedActive = new Int32Array(PED_ACTIVE);
+  let pedDrawn = 0;
+  // camera info for pedestrian selection, filled in each frame before skinning
+  const pedCam = { eye: [layout.spawn.x, 3, layout.spawn.z + 8], fwd: { x: 0, z: -1 } };
   const trial = createTrialState(layout);
   trial.best = bestLap;
   const lanternState = createLanternState(layout, loadLanterns());
@@ -498,7 +548,7 @@ function boot() {
     minimap.draw({
       mode: game.mode, checkpoints: trial.checkpoints, cpIndex: trial.cpIndex,
       lanterns: lanternState.spots.map((s) => ({ x: s.x, z: s.z, collected: lanternState.collected.has(s.id) })),
-      traffic: traffic.cars, car,
+      traffic: traffic.cars, peds: peds.list, car,
     });
   }
 
@@ -535,6 +585,7 @@ function boot() {
 
   // ------------------------------------------------------------ main loop
   const tmpModel = mat4Identity();
+  const tmpId = mat4Identity();
   const tmpBase = mat4Identity();
   const tmpWheel = mat4Identity();
   const tmpPart = mat4Identity();
@@ -585,6 +636,9 @@ function boot() {
     }
     if (car.impact > 2.5) audio.impact(car.impact);
 
+    // pedestrians
+    stepPedestrians(peds, car, dt);
+
     // particles: dust off-road, tyre smoke on drift
     if (car.offroad && car.speed > 4 && Math.random() < 0.7) {
       const back = headingVec(car.h);
@@ -615,6 +669,16 @@ function boot() {
     su.push({ name: 'player', model: mat4FromYaw(new Float32Array(16), car.x, 0, car.z, car.h) });
     for (const c of traffic.cars) {
       su.push({ name: 'traffic' + c.meshIdx, model: mat4FromYaw(new Float32Array(16), c.x, 0, c.z, c.h) });
+    }
+    // pedestrians: pick the ones near the camera, skin them into one world-space
+    // batch (identity model matrix) and cast sun shadows from the same vertices
+    pedCam.eye[0] = camView.eye[0]; pedCam.eye[1] = camView.eye[1]; pedCam.eye[2] = camView.eye[2];
+    const cf = headingVec((camera.yaw !== undefined && camera.mode % 4 !== 2) ? camera.yaw : car.h);
+    pedCam.fwd.x = cf.x; pedCam.fwd.z = cf.z;
+    pedDrawn = skinPeds(pedBatch, pedTemplates, peds.list, pedCam, pedActive);
+    if (pedDrawn > 0) {
+      renderer.updateMesh('peds', pedBatch.data.subarray(0, pedDrawn * PED_VERTS * 12));
+      su.push({ name: 'peds', model: mat4Identity(), first: 0, count: pedDrawn * PED_VERTS });
     }
     renderer.beginFrame({
       eye: camView.eye, target: camView.target, fov: camView.fov,
@@ -679,6 +743,14 @@ function boot() {
       mat4FromYaw(tmpModel, c.x, 0, c.z, c.h);
       renderer.drawMesh('traffic' + c.meshIdx, tmpModel, {});
     }
+    // pedestrians (already in world space)
+    const pedN = pedDrawn;
+    if (pedN > 0) {
+      renderer.drawMesh('peds', tmpId, { first: 0, count: pedN * PED_VERTS });
+      const bcount = buildPedBlobs(pedBatch.blob, peds.list, pedActive, pedN);
+      renderer.updateMesh('pedblob', pedBatch.blob.data.subarray(0, bcount * 12));
+      renderer.drawMesh('pedblob', tmpId, { blend: true });
+    }
     // particles
     if (particles.count > 0) {
       const packed = particles.pack();
@@ -739,5 +811,5 @@ function boot() {
   audio.applySettings(settings);
 
   // expose for debugging / automated tests
-  window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
+  window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
 }

@@ -1,5 +1,58 @@
 # Changelog — Sahra City Driver
 
+## 2.3.0 — walking pedestrians
+
+### Added
+- **Pedestrian NPCs** (`src/sim/pedestrians.js`, pure sim): 1–3 walkers per
+  block (156 in total, deterministic from a fixed seed). Each one owns a
+  sidewalk ring inset 0.7–0.9 m from the kerb on their block's 64 m perimeter
+  and strolls around it at 0.95–1.75 m/s in either direction, pausing now and
+  then to look around. They are generated with varied outfits (white thobe +
+  ghutra or cap, casual shirt/trousers, dark jacket, black abaya + hijab,
+  dresses, children at ~0.7 scale, several skin tones and headwear choices).
+- **Zebra crossings**: every block has 8 crosswalk links (two per edge, 2.6 m
+  from each corner). Walkers may step off the kerb, cross the 16 m street on a
+  straight line along the painted zebra, drop from sidewalk height (0.14 m) to
+  road height (0.05 m) and rejoin the opposite block's ring, reversing ring
+  direction so they keep heading the same way geographically. Border blocks
+  only link to existing neighbours.
+- **Car awareness**: when the player drive close (4.6 m radius) walkers become
+  alert, dodge sideways up to 0.20 m away from the car (with a spring-back),
+  and hurry (×1.5 speed) if the car is fast and near.
+- **Rigged low-poly humans** (`src/render/ped_mesh.js`): each pedestrian gets
+  a 786-vertex humanoid built once at boot from their look (tapered torso,
+  skirt/thobe/abaya/dress hem, head with brow line, crown + hair/cap/hijab/
+  ghutra drape, two-piece arms with hands, two-piece legs with shoes) in the
+  shared 12-float material-0 vertex layout. Every frame the limbs are posed
+  on the CPU (hip→knee→ankle, shoulder→elbow→wrist forward kinematics) from
+  the walk-cycle phase: opposite leg/arm swing, knee bend on the swing leg,
+  ankle roll, slight torso twist and lean, robe hem sway and a small hip drop
+  so the planted foot stays on the ground. Long robes slow the visible stride.
+- **One draw call for the whole crowd**: the 48 pedestrians nearest the camera
+  (within 92 m, front-weighted) are skinned into a single dynamic vertex buffer
+  (`renderer.updateMesh`) and drawn in world space with the identity model
+  matrix. The same vertices are used by the sun shadow pass
+  (`shadowExtras` range entries), and each draw also writes its soft
+  contact-shadow quad into a second dynamic batch (`pedblob`, `MAT_BLOB`).
+- Minimap shows a tiny warm dot per pedestrian; `window.__SCD.peds` exposes the
+  simulation for debugging.
+
+### Engine
+- `Renderer.uploadMesh(name, vertices, indices, dynamic)` gained a `dynamic`
+  flag (`gl.DYNAMIC_DRAW`) and a new `Renderer.updateMesh(name, vertices)`
+  that streams new vertex data into an existing VBO.
+- `Renderer.drawMesh(name, model, { first, count })` and `shadowExtras`
+  entries with `first`/`count` draw sub-ranges of a mesh — used by the
+  pedestrian batch, which packs many bodies into one buffer.
+
+### Tests
+- 66 unit tests (new: pedestrian population/determinism/per-block counts,
+  sidewalk + crossing containment, crosswalk link geometry, car dodge/hurry,
+  template vertex budget + normals + winding, CPU skinning stride and batch
+  packing, contact-shadow packing) and 19 end-to-end browser checks (new:
+  pedestrians walk, are skinned into the draw batch and render without
+  errors). Single-file `index.html` still runs from `file://`.
+
 ## 2.2.0 — realistic lighting, shadows, materials & city detail
 
 ### Rendering
