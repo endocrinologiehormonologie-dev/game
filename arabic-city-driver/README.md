@@ -43,20 +43,28 @@ devices (can be forced in Settings).
 
 ## Features
 
-- **Procedural, seeded medina** — 9×9 street grid; sandstone townhouses with
-  framed windows, doors, awnings, roof tanks; four souk blocks with stalls and
-  lantern strings; four palm parks with fountains; a landmark mosque (golden
-  dome, four minarets, arcaded courtyard); a crenellated city wall with four
-  gatehouses and corner towers; desert dunes, palms and rocks outside.
-- **Real WebGL 2 renderer** — one shader pair, chunked static mesh with frustum
-  culling (~130k triangles in view at spawn, 11/13 chunks drawn), indexed
-  lofted 3D car meshes in five body styles (smooth superellipse bodies, glass cabins,
-  LED lamps, detailed wheels), gate/lantern/lamp models, GPU particles for dust and tyre smoke.
+- **Procedural, seeded medina** — 9×9 street grid; stone townhouses with
+  per-floor window grids (glass + sill slabs), ground-floor shopfronts or
+  residential doors with stone surrounds, balconies with railings, cornices,
+  parapets, roof clutter (AC units, tanks, solar heaters, dishes); kerbs and
+  tiled sidewalks, street trees and date palms, bollards, bins, benches,
+  signposts, traffic signals and tapered street lamps; four souk blocks with
+  striped-awning stalls and lantern strings; four palm parks with fountains;
+  a landmark mosque (golden dome, four minarets, arcaded courtyard); a
+  crenellated city wall with four gatehouses and corner towers; desert dunes,
+  palms and rocks outside.
+- **Real WebGL 2 renderer** — PBR-style world shader with ACES tone mapping,
+  a real 2048² sun shadow map (static city + vehicles, 9-tap PCF), hemisphere
+  ambient with vertex AO, procedural world-space materials (stone weathering,
+  paving tiles, asphalt grain, sand ripples, leaf translucency, painted metal,
+  shop glass, animated water), chunked static mesh with frustum culling,
+  lofted 3D car meshes in five body styles, soft contact-shadow decals under
+  vehicles, gate/lantern/lamp models, GPU particles for dust and tyre smoke.
 - **Time-of-day** — noon, golden hour, night, or a 3-minute auto cycle, with a
-  baked skyline shadow field (streets are shaded by neighbouring buildings),
-  sun disc, stars, moon, and warm window lights at night.
+  layered sky (sun glow, fbm clouds, stars, moon), a real sun shadow map,
+  warm window lights and street-lamp light pools at night.
 - **Arcade physics** — 120 Hz fixed-step bicycle model: speed-faded steering,
-  lateral grip, handbrake drift, collisions against 759 colliders via a spatial
+  lateral grip, handbrake drift, collisions against ~1,150 colliders via a spatial
   hash, off-road grip loss, and AI traffic that yields, brakes and honks.
 - **Time trial** — direction-aware gate crossing (you must drive through the
   gate the right way), live HUD compass arrow to the active gate, lap timer,
@@ -116,13 +124,17 @@ CHROME_BIN=/usr/bin/chromium node tests/e2e.mjs
 - **Conventions**: +X east, +Z south, +Y up; heading `h` is a compass bearing
   (0 = north = −Z, +π/2 = east). Increasing `h` turns right, matching D.
 - **Vertex layout** (12 floats): position, normal, colour, uv, material flag
-  (`0` lit, `1` window, `2` asphalt, `3` emissive). Windows are offset *flat*
-  quads, not boxes — that is why the city fits in ~585k vertices.
-- **Ground**: a 6 m sand grid with holes cut around every collider — roads are
+  (`0` lit, `1` window, `2` asphalt, `3` emissive, `4` car glass, `5` paving,
+  `6` stone, `7` sand, `8` foliage, `9` metal, `10` shop glass, `11` water,
+  `12` contact-shadow blob). Materials 5..11 store `(AO, seed)` in the uv
+  channel; detail is procedural in the shader, so no textures are loaded.
+- **Ground**: a 10 m sand grid with holes cut around every collider — roads are
   drawn above it without z-fighting at grazing angles.
-- **Skyline shadows**: each building splats its height into a 96×96 field
-  (RGBA8 texture, 4 units per unit height); the fragment shader marches 5
-  samples toward the sun to shade streets and lower walls.
+- **Shadows**: `renderer.renderShadowPass` renders the city chunks (and the
+  vehicles registered in `renderer.shadowExtras`) into a 2048² depth texture
+  from an orthographic light camera that follows the view target; the world
+  shader samples it with 9-tap PCF. The baked 96×96 skyline height field is
+  still used for distant ambient occlusion toward the sun.
 - **Far terrain** outside the ±420 m ground grid is a single sand apron; dunes
   and palms sit on top of it.
 - **Persistence**: `localStorage` under the `scd.v2.` prefix (settings, best

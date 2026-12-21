@@ -2,7 +2,7 @@
 // Vehicles live in car_mesh.js (smooth lofted bodies); this module holds the
 // gates, lanterns, lamps, particles and a compatibility shim for car models.
 
-import { MeshBuilder, MAT_LIT, MAT_EMISSIVE } from './mesh.js';
+import { MeshBuilder, MAT_LIT, MAT_EMISSIVE, MAT_BLOB } from './mesh.js';
 import { rngFor, rngRange, rngPick } from '../core/rng.js';
 
 /** Checkpoint gate arch (two posts + beam + hanging banner), open ends along local Z. */
@@ -34,6 +34,14 @@ export function buildLanternModel() {
   mb.box(0, 0.55, 0, 0.38, 0.42, 0.38, [1.0, 0.86, 0.45], 0, { mat: MAT_EMISSIVE });
   // cap + ring
   mb.cyl(0, 1.75, 0, 0.32, 0.16, 2.05, gold, 6, true);
+  return { vertices: mb.buildVertexArray().slice(), indices: null };
+}
+
+/** Soft contact-shadow blob decal (2×2 m quad with radial falloff in the shader, MAT_BLOB). */
+export function buildBlobModel(rx = 1.35, rz = 2.7) {
+  const mb = new MeshBuilder(16);
+  // UV in 0..1 across the quad; the shader maps it to a radial gradient.
+  mb.quadUV([-rx, 0, rz], [rx, 0, rz], [rx, 0, -rz], [-rx, 0, -rz], [0, 1, 0], [1, 1, 1], MAT_BLOB, [0, 0, 1, 0, 1, 1, 0, 1]);
   return { vertices: mb.buildVertexArray().slice(), indices: null };
 }
 

@@ -6,14 +6,17 @@ import {
   mat4Identity, mat4Mul, mat4Perspective, mat4LookAt, mat4FromYaw,
   frustumFromVP, sphereInFrustum,
 } from '../core/math.js';
-import { WORLD_VS, WORLD_FS, SKY_VS, SKY_FS, PARTICLE_VS, PARTICLE_FS } from './shaders.js';
+import { WORLD_VS, WORLD_FS, SKY_VS, SKY_FS, PARTICLE_VS, PARTICLE_FS, SHADOW_VS, SHADOW_FS } from './shaders.js';
 
 const WORLD_UNIFORMS = [
   'uProj', 'uView', 'uModel', 'uSunDir', 'uSunColor', 'uSkyColor', 'uGroundColor',
   'uFogColor', 'uCamPos', 'uTint', 'uFogDensity', 'uNight', 'uEmissive', 'uAlpha', 'uSky', 'uSkyExtent',
+  'uShadowMat', 'uShadowMap', 'uShadowTexel', 'uShadowStrength', 'uTime', 'uExposure',
 ];
-const SKY_UNIFORMS = ['uInvVP', 'uCamPos', 'uZenith', 'uHorizon', 'uSunDir', 'uSunColor', 'uNight', 'uTime'];
+const SKY_UNIFORMS = ['uInvVP', 'uCamPos', 'uZenith', 'uHorizon', 'uSunDir', 'uSunColor', 'uNight', 'uTime', 'uExposure'];
 const PARTICLE_UNIFORMS = ['uProj', 'uView', 'uPixelScale'];
+const SHADOW_UNIFORMS = ['uLightVP', 'uModel'];
+export const SHADOW_SIZE = 2048;
 
 export class Renderer {
   constructor(canvas, options = {}) {
@@ -26,6 +29,11 @@ export class Renderer {
     this.vaos = {};
     this.programs = {};
     this.stats = { chunksDrawn: 0, chunksTotal: 0, triangles: 0, drawCalls: 0 };
+    this.exposure = 1.0;
+    this.shadowsEnabled = true;
+    this.shadowExtras = [];
+    this._shadowMat = mat4Identity();
+    this._lightVP = mat4Identity();
     this._proj = mat4Identity();
     this._view = mat4Identity();
     this._vp = mat4Identity();
@@ -50,13 +58,15 @@ export class Renderer {
     this.programs.world = this._link(WORLD_VS, WORLD_FS, WORLD_UNIFORMS);
     this.programs.sky = this._link(SKY_VS, SKY_FS, SKY_UNIFORMS);
     this.programs.particles = this._link(PARTICLE_VS, PARTICLE_FS, PARTICLE_UNIFORMS);
+    this.programs.shadow = this._link(SHADOW_VS, SHADOW_FS, SHADOW_UNIFORMS);
     this.skyVAO = gl.createVertexArray();
+    this._initShadow();
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
     gl.enable(gl.CULL_FACE);
     gl.cullFace(gl.BACK);
     gl.frontFace(gl.CCW);
-    gl.clearColor(0.86, 0.78, 0.64, 1);
+    gl.clearColor(0.72, 0.62, 0.46, 1);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     return true;
   }
@@ -85,6 +95,110 @@ export class Renderer {
     const u = {};
     for (const name of uniformNames) u[name] = gl.getUniformLocation(prog, name);
     return { prog, u };
+  }
+
+  _initShadow() {
+    const gl = this.gl;
+    // depth texture shadow map (sampled manually as a normalised depth value)
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, SHADOW_SIZE, SHADOW_SIZE, 0,
+      gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.NONE);
+    const fbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    this.shadowTex = tex;
+    this.shadowFBO = fbo;
+    this.shadowOK = status === gl.FRAMEBUFFER_COMPLETE;
+  }
+
+  /** Render the static world (plus dynamic meshes drawn by caller callback) into the sun shadow map. */
+  renderShadowPass(env) {
+    const gl = this.gl;
+    if (!this.shadowOK || !this.world || !this.shadowsEnabled || !this.shadowTex) return;
+    if (env.sunDir[1] <= 0.03) return; // sun at/below horizon: no sun shadows
+    // light-space ortho centred on the camera's ground target so the map follows the view
+    const half = 125;
+    const fx = env.target[0], fz = env.target[2];
+    const sd = env.sunDir;
+    const lz = [sd[0], sd[1], sd[2]];
+    let lx = [lz[1] * 0 - lz[2] * 1, lz[2] * 0 - lz[0] * 0, lz[0] * 1 - lz[1] * 0]; // cross(up=(0,1,0), sunDir)
+    lx = [lz[2], 0, -lz[0]];
+    const lxl = Math.hypot(lx[0], lx[2]) || 1;
+    lx = [lx[0] / lxl, 0, lx[2] / lxl];
+    // ly = lz × lx (orthonormal up in light space)
+    const ly = [lz[1] * lx[2] - lz[2] * lx[1], lz[2] * lx[0] - lz[0] * lx[2], lz[0] * lx[1] - lz[1] * lx[0]];
+    const c = [fx + sd[0] * 90, 0 + sd[1] * 90, fz + sd[2] * 90];
+    // light view: rows (lx, ly, lz), eye = c + lz*250
+    const eye = [c[0] + lz[0] * 260, c[1] + lz[1] * 260, c[2] + lz[2] * 260];
+    const view = mat4Identity();
+    view[0] = lx[0]; view[4] = lx[1]; view[8] = lx[2]; view[12] = -(lx[0] * eye[0] + lx[1] * eye[1] + lx[2] * eye[2]);
+    view[1] = ly[0]; view[5] = ly[1]; view[9] = ly[2]; view[13] = -(ly[0] * eye[0] + ly[1] * eye[1] + ly[2] * eye[2]);
+    view[2] = lz[0]; view[6] = lz[1]; view[10] = lz[2]; view[14] = -(lz[0] * eye[0] + lz[1] * eye[1] + lz[2] * eye[2]);
+    const proj = mat4Identity();
+    // ortho with NDC z remapped to [0,1]: z_ndc = 0.5*z+0.5 → depth stored as 0..1
+    const near = 1, far = 620;
+    const nf = 1 / (near - far);
+    proj[0] = 1 / half; proj[5] = 1 / half;
+    proj[10] = 2 * nf; proj[14] = (far + near) * nf;
+    proj[15] = 1;
+    const lightVP = mat4Mul(this._lightVP, proj, view);
+    mat4Mul(this._shadowMat, lightVP, mat4Identity());
+    this._lightVP = lightVP;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFBO);
+    gl.viewport(0, 0, SHADOW_SIZE, SHADOW_SIZE);
+    gl.colorMask(false, false, false, false);
+    gl.depthMask(true);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.disable(gl.CULL_FACE);
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(1.5, 2.0);
+    const sh = this.programs.shadow;
+    gl.useProgram(sh.prog);
+    gl.uniformMatrix4fv(sh.u.uLightVP, false, lightVP);
+    gl.uniformMatrix4fv(sh.u.uModel, false, mat4Identity());
+    gl.bindVertexArray(this.world.vao);
+    const chunks = this.world.chunks;
+    for (let i = 0; i < chunks.length; i++) {
+      const ch = chunks[i];
+      if (ch.rad > 600) continue; // ground / far skirt chunks never cast sun shadows
+      // cull against a generous sphere around the light's ortho box
+      const dx = ch.cx - fx, dz = ch.cz - fz;
+      if (dx * dx + dz * dz > (half + 200) * (half + 200)) continue;
+      gl.drawArrays(gl.TRIANGLES, ch.first, ch.count);
+    }
+    // dynamic shadow casters (vehicles) registered by the caller this frame
+    const extras = this.shadowExtras;
+    if (extras && extras.length) {
+      for (let i = 0; i < extras.length; i++) {
+        const ex = extras[i];
+        const mesh = this.vaos[ex.name];
+        if (!mesh) continue;
+        gl.uniformMatrix4fv(sh.u.uModel, false, ex.model);
+        gl.bindVertexArray(mesh.vao);
+        if (mesh.indexCount) gl.drawElements(mesh.mode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+        else gl.drawArrays(mesh.mode, 0, mesh.count);
+      }
+    }
+    gl.uniformMatrix4fv(sh.u.uModel, false, mat4Identity());
+    gl.bindVertexArray(null);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.colorMask(true, true, true, true);
+    gl.enable(gl.CULL_FACE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    this.stats.drawCalls++;
   }
 
   /** Upload the baked skyline height field as an R8-friendly RGBA luma texture. */
@@ -181,6 +295,8 @@ export class Renderer {
   // ------------------------------------------------------------ frame setup
   beginFrame(env) {
     const gl = this.gl;
+    this._env = env;
+    this.renderShadowPass(env);
     gl.viewport(0, 0, this.width, this.height);
     gl.clearColor(env.fogColor[0], env.fogColor[1], env.fogColor[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -217,6 +333,7 @@ export class Renderer {
     gl.uniform3fv(s.u.uSunColor, env.sunColor);
     gl.uniform1f(s.u.uNight, env.night);
     gl.uniform1f(s.u.uTime, time || 0);
+    gl.uniform1f(s.u.uExposure, this.exposure);
     gl.bindVertexArray(this.skyVAO);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
@@ -278,6 +395,17 @@ export class Renderer {
     gl.uniform3fv(w.u.uTint, [1, 1, 1]);
     gl.uniform1f(w.u.uEmissive, 0);
     gl.uniform1f(w.u.uAlpha, 1);
+    gl.uniform1f(w.u.uTime, env.time || 0);
+    gl.uniform1f(w.u.uExposure, this.exposure);
+    gl.uniformMatrix4fv(w.u.uShadowMat, false, this._shadowMat);
+    gl.uniform1f(w.u.uShadowTexel, 1 / SHADOW_SIZE);
+    gl.uniform1f(w.u.uShadowStrength, (this.shadowOK && this.shadowsEnabled && env.sunDir[1] > 0.05) ? 1 : 0);
+    if (this.shadowTex) {
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+      gl.uniform1i(w.u.uShadowMap, 1);
+      gl.activeTexture(gl.TEXTURE0);
+    }
     if (this.skyTex) {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.skyTex);
@@ -321,10 +449,14 @@ export class Renderer {
     gl.uniform1f(w.u.uEmissive, o.emissive || 0);
     gl.uniform1f(w.u.uAlpha, o.alpha === undefined ? 1 : o.alpha);
     if (o.noCull) gl.disable(gl.CULL_FACE);
-    if (o.blend) { gl.enable(gl.BLEND); gl.depthMask(false); }
+    if (o.blend && gl.getParameter(gl.CURRENT_PROGRAM) === w.prog) { gl.enable(gl.BLEND); gl.depthMask(false); }
     gl.bindVertexArray(mesh.vao);
+    const prog = gl.getParameter(gl.CURRENT_PROGRAM);
+    const isWorld = prog === w.prog;
+    if (o.blend && isWorld) gl.enable(gl.BLEND);
     if (mesh.indexCount) gl.drawElements(mesh.mode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
     else gl.drawArrays(mesh.mode, 0, mesh.count);
+    if (o.blend && isWorld) gl.disable(gl.BLEND);
     this.stats.drawCalls++;
     this.stats.triangles += (mesh.indexCount ? mesh.indexCount : mesh.count) / 3;
     gl.bindVertexArray(null);

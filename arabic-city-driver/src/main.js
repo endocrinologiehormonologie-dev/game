@@ -19,7 +19,7 @@ import { createTraffic, stepTraffic } from './sim/traffic.js';
 import { createCamera, snapCamera, updateCamera, cycleCamera, setCameraMode, CAMERA_MODES } from './sim/camera.js';
 import { createEnvironment, stepEnvironment, viewEnvironment } from './render/env.js';
 import { Renderer } from './render/renderer.js';
-import { buildGateModel, buildLanternModel, buildLampModel, Particles } from './render/models.js';
+import { buildGateModel, buildLanternModel, buildLampModel, buildBlobModel, Particles } from './render/models.js';
 import { buildCar, buildWheel } from './render/car_mesh.js';
 import { AudioEngine } from './core/audio.js';
 import { Minimap, Banner, applyStaticText, show, setText } from './ui/hud.js';
@@ -66,6 +66,8 @@ function boot() {
   renderer.uploadMesh('lantern', lanternM.vertices);
   const lampM = buildLampModel();
   renderer.uploadMesh('lamp', lampM.vertices);
+  const blobM = buildBlobModel(1.5, 3.1);
+  renderer.uploadMesh('blob', blobM.vertices);
 
   // traffic meshes: a mix of modern body styles, wheels baked in (1 draw call)
   const trafficColors = [
@@ -606,13 +608,29 @@ function boot() {
     const orbitInput = 0;
     const camView = updateCamera(camera, car, dt, orbitInput);
 
+    // vehicles cast sun shadows: collect their matrices for the shadow pre-pass
+    const su = renderer.shadowExtras;
+    su.length = 0;
+    // (each entry owns its matrix: the pre-pass runs before the main pass)
+    su.push({ name: 'player', model: mat4FromYaw(new Float32Array(16), car.x, 0, car.z, car.h) });
+    for (const c of traffic.cars) {
+      su.push({ name: 'traffic' + c.meshIdx, model: mat4FromYaw(new Float32Array(16), c.x, 0, c.z, c.h) });
+    }
     renderer.beginFrame({
       eye: camView.eye, target: camView.target, fov: camView.fov,
       sunDir: view.sunDir, sunColor: view.sunColor, skyColor: view.skyColor, groundColor: view.groundColor,
       zenith: view.zenith, horizon: view.horizon, fogColor: view.fogColor, fogDensity: view.fogDensity, night: view.night,
+      time: game.time,
     });
     renderer.drawSky(renderer._env, game.time);
     renderer.drawWorld();
+    // soft contact-shadow blobs under every vehicle (grounds them even at noon)
+    for (const c of traffic.cars) {
+      mat4FromYaw(tmpModel, c.x, 0.045, c.z, c.h);
+      renderer.drawMesh('blob', tmpModel, { blend: true });
+    }
+    mat4FromYaw(tmpModel, car.x, 0.045, car.z, car.h);
+    renderer.drawMesh('blob', tmpModel, { blend: true });
 
     // checkpoints
     if (game.mode === 'trial') {

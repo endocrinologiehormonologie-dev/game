@@ -4,20 +4,20 @@ import { norm3, clamp, lerp, smoothstep } from '../core/math.js';
 
 export const LIGHT_PRESETS = {
   noon: {
-    sunDir: [0.32, 0.88, 0.34],
-    sunColor: [1.0, 0.96, 0.86], sunIntensity: 1.0,
-    skyColor: [0.62, 0.74, 0.92], groundColor: [0.50, 0.44, 0.34],
-    zenith: [0.22, 0.48, 0.86], horizon: [0.78, 0.84, 0.90],
-    fogColor: [0.80, 0.82, 0.84], fogDensity: 0.00085,
+    sunDir: [0.34, 0.86, 0.38],
+    sunColor: [1.0, 0.97, 0.88], sunIntensity: 1.0,
+    skyColor: [0.48, 0.66, 0.95], groundColor: [0.50, 0.44, 0.34],
+    zenith: [0.11, 0.36, 0.86], horizon: [0.72, 0.83, 0.95],
+    fogColor: [0.78, 0.82, 0.86], fogDensity: 0.00075,
     night: 0,
   },
   golden: {
-    sunDir: [0.72, 0.26, 0.36],
-    sunColor: [1.0, 0.72, 0.42], sunIntensity: 1.0,
-    skyColor: [0.55, 0.52, 0.62], groundColor: [0.44, 0.33, 0.22],
-    zenith: [0.28, 0.34, 0.62], horizon: [0.98, 0.66, 0.36],
-    fogColor: [0.90, 0.68, 0.46], fogDensity: 0.00115,
-    night: 0.12,
+    sunDir: [0.50, 0.68, 0.38],
+    sunColor: [1.0, 0.78, 0.52], sunIntensity: 1.0,
+    skyColor: [0.42, 0.55, 0.82], groundColor: [0.46, 0.35, 0.24],
+    zenith: [0.16, 0.34, 0.74], horizon: [1.0, 0.72, 0.44],
+    fogColor: [0.87, 0.71, 0.54], fogDensity: 0.00095,
+    night: 0.08,
   },
   night: {
     sunDir: [-0.42, 0.55, -0.62],

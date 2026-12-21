@@ -1,10 +1,20 @@
 // Sahra City Driver — procedural mesh builder (pure, no GL calls).
 // Interleaved vertex layout: pos(3) normal(3) color(3) uv(2) mat(1) = 12 floats.
 //   mat is a material flag read by the fragment shader:
-//     0 = generic lit surface (sandstone, metal, rubber, …)
+//     0 = generic lit surface (props, rubber, …)
 //     1 = window glass (dark by day, warm lights at night picked by a hash)
-//     2 = road asphalt (UV = world units, used for lane texture / wetness)
-//     3 = unlit emissive (same as color, ignores lighting; UV.x = intensity)
+//     2 = road asphalt (procedural grain, patches and sheen from world pos)
+//     3 = unlit emissive (same as color, ignores lighting)
+//     4 = car glass (glossy dark glass)
+//     5 = paving (tile grid; UV.x = ambient occlusion, UV.y = tile seed)
+//     6 = plaster / stone wall (weathering, streaks, dirt near the ground)
+//     7 = desert sand (dunes + wind ripples)
+//     8 = foliage (soft translucent leaves)
+//     9 = painted metal (railings, poles, shutters)
+//    10 = shopfront glass (reflective + warm interior at night)
+//    11 = water (animated ripples + sky reflection)
+//    12 = soft contact-shadow decal (UV in −1..1 across the quad)
+// Materials 5..11 use the UV channel as (AO, seed); 0..4 ignore UV.
 // Models follow the game convention: front = local -Z, right = local +X, up = +Y.
 
 export const STRIDE = 12;
@@ -12,6 +22,18 @@ export const MAT_LIT = 0;
 export const MAT_WINDOW = 1;
 export const MAT_ASPHALT = 2;
 export const MAT_EMISSIVE = 3;
+export const MAT_CARGLASS = 4;
+export const MAT_PAVING = 5;
+export const MAT_STONE = 6;
+export const MAT_SAND = 7;
+export const MAT_LEAF = 8;
+export const MAT_METAL = 9;
+export const MAT_SHOPGLASS = 10;
+export const MAT_WATER = 11;
+export const MAT_BLOB = 12;
+
+/** Materials whose UV channel carries (AO, seed). */
+export const MAT_HAS_UV = (m) => m >= 5 && m <= 11;
 
 export class MeshBuilder {
   constructor(capacityVerts = 1024) {
@@ -70,6 +92,26 @@ export class MeshBuilder {
     this.pushVert(a[0], a[1], a[2], n[0], n[1], n[2], col[0], col[1], col[2], u[0], u[1], mat || 0);
     this.pushVert(c[0], c[1], c[2], n[0], n[1], n[2], col[0], col[1], col[2], u[4], u[5], mat || 0);
     this.pushVert(d[0], d[1], d[2], n[0], n[1], n[2], col[0], col[1], col[2], u[6], u[7], mat || 0);
+  }
+
+  /**
+   * Quad a→b→c→d (counter-clockwise from the front) with a normal derived from
+   * the winding and a flat-uv (AO, seed) pair on all four corners. Used by the
+   * city generator for materials 5..11.
+   */
+  quadAO(a, b, c, d, col, mat, ao = 1, seed = 0, aoB) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const l = Math.hypot(nx, ny, nz) || 1;
+    nx /= l; ny /= l; nz /= l;
+    const a0 = ao, a1 = ao, a2 = aoB === undefined ? ao : aoB, a3 = a2;
+    this.pushVert(a[0], a[1], a[2], nx, ny, nz, col[0], col[1], col[2], a0, seed, mat);
+    this.pushVert(b[0], b[1], b[2], nx, ny, nz, col[0], col[1], col[2], a1, seed, mat);
+    this.pushVert(c[0], c[1], c[2], nx, ny, nz, col[0], col[1], col[2], a2, seed, mat);
+    this.pushVert(a[0], a[1], a[2], nx, ny, nz, col[0], col[1], col[2], a0, seed, mat);
+    this.pushVert(c[0], c[1], c[2], nx, ny, nz, col[0], col[1], col[2], a2, seed, mat);
+    this.pushVert(d[0], d[1], d[2], nx, ny, nz, col[0], col[1], col[2], a3, seed, mat);
   }
 
   /** Oriented box centred at (cx,cy,cz), size (sx,sy,sz), rotated by yaw (rad, CCW about +Y like mat4FromYaw). */

@@ -1,5 +1,52 @@
 # Changelog — Sahra City Driver
 
+## 2.2.0 — realistic lighting, shadows, materials & city detail
+
+### Rendering
+- **Real sun shadow map**: a 2048² depth-texture pass (`renderer.renderShadowPass`)
+  renders the static city chunks (and every vehicle, via `renderer.shadowExtras`)
+  into a light-space orthographic map centred on the view target, sampled with a
+  9-tap PCF kernel and normal-offset bias. Low sun raises contrast; the map
+  follows the camera. Toggle with `renderer.shadowsEnabled`.
+- **PBR-style world shader** (`src/render/shaders.js`): hemisphere ambient with
+  vertex AO, sun diffuse × shadow, GGX-ish specular lobe with Schlick Fresnel,
+  sky-reflection hint on glossy surfaces, rim light, foliage wrap/translucency,
+  and ACES filmic tone mapping (single-pass, display-referred).
+- **Procedural materials** keyed by the per-vertex material flag (no textures):
+  plaster/stone weathering + vertical streaks + ground dirt (6), paving tile
+  joints (5), asphalt grain/patches/night sheen (2), desert sand ripples (7),
+  leaf translucency (8), painted metal (9), shopfront glass with warm interior
+  glow at night (10), animated water ripples (11), soft contact-shadow decal
+  (12), building windows with mullion/transom lines and lit-window hashes (1).
+- **Night lighting**: street-lamp light pools computed analytically in the
+  shader from the lamp layout (warm, ground-weighted), plus brighter emissive
+  lamps and lens flare-free stars/moon. Sky got a layered sun glow, drifting fbm
+  clouds and a warm scattering band toward the sun.
+- Weather presets retuned (`env.js`): higher golden-hour sun for lit/shadowed
+  facade contrast, deeper zenith blue, lower fog density.
+- **Contact shadows** under every vehicle (blended `MAT_BLOB` decal).
+
+### City geometry (`src/world/city.js`, ~789k vertices)
+- **Buildings**: stone walls (material 6) with cornice band, parapet + coping,
+  bitumen roof deck, per-floor window grids (glass, sill slabs), ground-floor
+  shopfronts (glass, metal frame bars, sign band, awning, shutter box) or
+  residential doors with stone surrounds and steps, balconies with metal
+  railings, AC condensers, water tanks, solar heaters, vents, satellite dishes,
+  wall sconces, plus a wider modern accent palette.
+- **Streets**: raised kerbs with a visible step against the paving, tiled
+  sidewalks, double-yellow avenue markings, stop bars, zebra crossings, street
+  trees + date palms (smooth-shaded foliage via `MAT_LEAF`), bollards, bins,
+  benches, signposts, three-lamp traffic signals, tapered street lamps with
+  hoods and emissive lenses.
+- **Park**: paved paths, lawn, stone fountain with animated `MAT_WATER`,
+  trees and benches. **Souk**: striped awnings on posts, lantern strings.
+- Determinism kept; colliders 1,149; chunk layout and vertex budget unchanged
+  in shape (13 chunks, <800k vertices).
+
+### Tests
+- 59 unit tests and 18 end-to-end browser checks still pass; single-file
+  `index.html` still runs from `file://`.
+
 ## 2.1.0 — modern 3D cars
 
 ### Changed

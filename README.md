@@ -17,12 +17,14 @@ game set in a procedural Arabic desert medina — no Godot, no runtime
 dependencies. Open the file in a browser, or see
 `arabic-city-driver/README.md` for controls, architecture, build and tests.
 
-Version 2.0 adds a seeded chunked city generator (medina, mosque, souk, parks,
-walled gates), 120 Hz arcade physics, four cameras, time-of-day lighting with
-skyline shadows, AI traffic, lantern collectibles, bilingual EN/AR UI, full
-settings, synthesised audio, and two test suites (57 unit + 18 headless-Chromium
-e2e). Rebuild with `cd arabic-city-driver && npm run build`; test with
-`npm test`.
+Version 2.2 adds a seeded chunked city generator (medina, mosque, souk, parks,
+walled gates) with detailed modern facades, kerbs, street trees, lamps and
+signals; 120 Hz arcade physics; four cameras; lofted 3D cars in five body
+styles; a real sun shadow map, ACES tone mapping and procedural materials;
+time-of-day lighting; AI traffic; lantern collectibles; bilingual EN/AR UI;
+full settings; synthesised audio; and two test suites (59 unit + 18
+headless-Chromium e2e). Rebuild with `cd arabic-city-driver && npm run build`;
+test with `npm test`.
 
 ---
 
