@@ -299,6 +299,33 @@ await test('lantern pickup is collected, counted, and saved', async () => {
   assert(res.found >= 1, 'found=' + res.found);
   assert(res.stored.includes(res.id), 'not persisted: ' + JSON.stringify(res.stored));
 });
+await test('player car is a yellow taxi named FADI (roof sign + door/tailgate lettering)', async () => {
+  const info = await page.evaluate(() => {
+    const m = window.__SCD.playerModel;
+    const v = m.vertices;
+    const nv = v.length / 12;
+    let ink = 0, bad = 0, yellow = 0;
+    for (let i = 0; i + 2 < nv; i += 3) {
+      const o = i * 12;
+      const r = v[o + 6], g = v[o + 7], b = v[o + 8], mat = v[o + 11];
+      if (mat === 0 && r > 0.9 && g > 0.7 && b < 0.25) yellow++;
+      const isInk = (mat === 3 && r < 0.2 && g < 0.2) || (mat === 0 && Math.abs(r - 0.09) < 0.012 && Math.abs(g - 0.085) < 0.012 && Math.abs(b - 0.08) < 0.012);
+      if (!isInk) continue;
+      ink++;
+      const A = [v[o], v[o + 1], v[o + 2]], B = [v[o + 12], v[o + 13], v[o + 14]], C = [v[o + 24], v[o + 25], v[o + 26]];
+      const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const nl = Math.hypot(n[0], n[1], n[2]) || 1;
+      if ((n[0] * v[o + 3] + n[1] * v[o + 4] + n[2] * v[o + 5]) / nl <= 0) bad++;
+    }
+    return { style: m.style, verts: nv, ink, bad, yellow, hasMesh: !!window.__SCD.renderer.vaos.player };
+  });
+  assert(info.style === 'sport', 'style=' + info.style);
+  assert(info.hasMesh, 'player mesh uploaded');
+  assert(info.yellow > 1000, 'yellow paint triangles=' + info.yellow);
+  assert(info.ink >= 350, 'FADI lettering triangles=' + info.ink);
+  assert(info.bad === 0, 'lettering faces outward: bad=' + info.bad);
+});
 await test('pedestrians populate the sidewalks, walk, and are drawn in one batch', async () => {
   const info = await page.evaluate(async () => {
     const S = window.__SCD;

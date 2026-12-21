@@ -182,6 +182,79 @@ function trapRing(z, hwB, hwT, y0, y1, M, crown = 0.045) {
   return pts;
 }
 
+// ---------------------------------------------------------------- lettering
+// Tiny 5×7 block-capital font used for the player's named taxi ("FADI" on
+// the roof sign, doors and tailgate). No fonts or textures involved: each
+// glyph is rasterised into flat quads that follow the body skin.
+export const CAR_INK = [0.09, 0.085, 0.08];   // dark lettering on yellow paint / lit sign
+const GLYPHS = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  B: ['####.', '#...#', '#...#', '####.', '#...#', '#...#', '####.'],
+  C: ['.####', '#....', '#....', '#....', '#....', '#....', '.####'],
+  D: ['####.', '#...#', '#...#', '#...#', '#...#', '#...#', '####.'],
+  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
+  F: ['#####', '#....', '#....', '####.', '#....', '#....', '#....'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
+  I: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '#####'],
+  K: ['#...#', '#..#.', '#.#..', '##...', '#.#..', '#..#.', '#...#'],
+  L: ['#....', '#....', '#....', '#....', '#....', '#....', '#####'],
+  M: ['#...#', '##.##', '#.#.#', '#.#.#', '#...#', '#...#', '#...#'],
+  N: ['#...#', '##..#', '#.#.#', '#..##', '#...#', '#...#', '#...#'],
+  O: ['.###.', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
+  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
+  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
+  X: ['#...#', '#...#', '.#.#.', '..#..', '.#.#.', '#...#', '#...#'],
+  Y: ['#...#', '#...#', '.#.#.', '..#..', '..#..', '..#..', '..#..'],
+  ' ': ['.....', '.....', '.....', '.....', '.....', '.....', '.....'],
+};
+export const CAR_GLYPHS = GLYPHS;
+
+/** Width in metres of `text` at the given cell size / inter-letter gap (in cells). */
+export function letteringWidth(text, cell, gap = 1.2) {
+  const n = String(text).length;
+  return ((n * 5 + Math.max(0, n - 1) * gap) * cell);
+}
+
+/**
+ * Emit `text` as flat quads. `map(u, v)` maps text-space metres (u: along the
+ * reading direction, v: up from the baseline) to a model-space point; `nrm`
+ * is the outward normal (winding is derived from the map so front faces CCW).
+ */
+export function emitLettering(mb, text, o) {
+  const cell = o.cell, gap = o.gap === undefined ? 1.2 : o.gap;
+  const col = o.col || CAR_INK, mat = o.mat || MAT_LIT;
+  const map = o.map, n = o.normal || [0, 0, 1];
+  const str = String(text).toUpperCase();
+  let cx = 0;
+  for (const ch of str) {
+    const g = GLYPHS[ch];
+    if (!g) { cx += 5 + gap; continue; }
+    for (let r = 0; r < 7; r++) {
+      const row = g[r];
+      let c = 0;
+      while (c < 5) {
+        if (row[c] !== '#') { c++; continue; }
+        let c1 = c;
+        while (c1 < 5 && row[c1] === '#') c1++;
+        const u0 = (cx + c) * cell, u1 = (cx + c1) * cell;
+        const v0 = (6 - r) * cell, v1 = (7 - r) * cell;
+        const a = map(u0, v0), b = map(u1, v0), cc = map(u1, v1), d = map(u0, v1);
+        // wind the quad so its geometric normal agrees with `n` (front faces CCW,
+        // back faces are culled) — the map may mirror the reading direction.
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const wx = cc[0] - a[0], wy = cc[1] - a[1], wz = cc[2] - a[2];
+        const gx = uy * wz - uz * wy, gy = uz * wx - ux * wz, gz = ux * wy - uy * wx;
+        if (gx * n[0] + gy * n[1] + gz * n[2] >= 0) mb.quad(a, b, cc, d, n, col, mat);
+        else mb.quad(b, a, d, cc, n, col, mat);
+        c = c1;
+      }
+    }
+    cx += 5 + gap;
+  }
+}
+
 // ---------------------------------------------------------------- style table
 // t = z / halfLength: -1 front → +1 rear.
 // body:  [t, topY, hwFactor, bottomY]
@@ -630,7 +703,75 @@ export function buildCar(opts = {}) {
       MB.box(s * rx, roofY + 0.005, z1 - 0.10, 0.065, 0.075, 0.10, trim);
     }
   }
-  if (opts.taxi) {
+  const nameText = opts.name ? String(opts.name).toUpperCase() : '';
+  if (opts.taxi && nameText) {
+    // ---- named taxi: big glowing roof sign reading the name + lettering on
+    // the doors and tailgate (so the cab is recognisable from every angle)
+    const sw = 0.82, sh = 0.24, sd = 0.16;
+    const zc = (0.5 * (roofStartT + roofEndT)) * HL;
+    const sy = roofY + 0.095 + sh / 2;
+    const frameCol = [0.10, 0.10, 0.115];
+    // lit box (white base so the black lettering reads against the glow) + dark frame
+    MB.box(0, roofY + 0.040, zc, sw * 0.80, 0.055, sd * 1.15, trim);            // foot
+    MB.box(0, sy, zc, sw, sh, sd, [1.0, 0.98, 0.92], 0, { mat: MAT_EMISSIVE });  // lit panel
+    // name on both faces of the sign, in unlit ink (emissive material 3 so it
+    // stays crisp black rather than picking up the warm sign tint). Text reads
+    // left→right for a viewer facing the panel: +u → +X on the +Z face and
+    // +u → −X on the −Z (front-facing) face.
+    const sCell = Math.min((sw - 0.09) / ((nameText.length * 5 + (nameText.length - 1) * 1.2)), (sh * 0.74) / 7);
+    const sW = letteringWidth(nameText, sCell);
+    const sBase = sy - 7 * sCell / 2;
+    const ink = [0.035, 0.032, 0.03];
+    emitLettering(MB, nameText, {
+      cell: sCell, col: ink, mat: MAT_EMISSIVE,
+      map: (u, v) => [-sW / 2 + u, sBase + v, zc + sd / 2 + 0.008], normal: [0, 0, 1],
+    });
+    emitLettering(MB, nameText, {
+      cell: sCell, col: ink, mat: MAT_EMISSIVE,
+      map: (u, v) => [sW / 2 - u, sBase + v, zc - sd / 2 - 0.008], normal: [0, 0, -1],
+    });
+    // side trims of the sign (after the lettering so nothing overlaps)
+    for (const s of [-1, 1]) MB.box(s * (sw / 2 + 0.016), sy, zc, 0.032, sh, sd + 0.04, frameCol);
+    MB.box(0, sy + sh / 2 + 0.014, zc, sw + 0.06, 0.028, sd + 0.04, frameCol);
+    MB.box(0, sy - sh / 2 - 0.014, zc, sw + 0.06, 0.028, sd + 0.04, frameCol);
+    // ---- tailgate lettering between the plate and the tail light bar
+    const rH = tailH * 0.22;
+    const rCell = rH / 7;
+    const rW = letteringWidth(nameText, rCell);
+    const rBase = tailY0 + tailH * 0.50;
+    emitLettering(MB, nameText, {
+      cell: rCell,
+      map: (u, v) => [-rW / 2 + u, rBase + v, zR0 + 0.013], normal: [0, 0, 1],
+    });
+    // ---- door lettering on both flanks, wrapped onto the body skin
+    const dCell = 0.27 / 7;
+    const dW = letteringWidth(nameText, dCell);
+    const dBand0 = zF + Rarch + 0.16, dBand1 = zR - Rarch - 0.16;
+    const dMid = (dBand0 + dBand1) / 2;
+    const dBandH = Math.min(dBand1 - dBand0 - 0.1, dW);
+    // shrink the lettering if the door band is too short for it
+    const cell2 = Math.min(dCell, (dBandH / dW) * dCell * 1.0);
+    const dW2 = letteringWidth(nameText, cell2);
+    const dBase = (() => {
+      const y0 = botAt(0), y1 = topAt(0);
+      return y0 + (y1 - y0) * 0.40;
+    })();
+    // +X flank: viewer's left is +Z (reading runs toward −Z);
+    // −X flank: viewer's left is −Z (reading runs toward +Z).
+    for (const s of [-1, 1]) {
+      const zStart = dMid + s * (dW2 / 2);
+      emitLettering(MB, nameText, {
+        cell: cell2,
+        normal: [s, 0, 0],
+        map: (u, v) => {
+          const z = zStart - s * u;
+          const y = dBase + v;
+          const x = surfaceX(clamp(z / HL, -1, 1), clamp(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.016;
+          return [s * x, y, z];
+        },
+      });
+    }
+  } else if (opts.taxi) {
     MB.box(0, roofY + 0.105, 0.06 * HL, 0.58, 0.17, 0.20, [1.0, 0.84, 0.25], 0, { mat: MAT_EMISSIVE });
     MB.box(0, roofY + 0.015, 0.06 * HL, 0.46, 0.05, 0.24, trim);
   }

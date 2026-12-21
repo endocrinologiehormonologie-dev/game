@@ -66,6 +66,9 @@ devices (can be forced in Settings).
 - **Arcade physics** — 120 Hz fixed-step bicycle model: speed-faded steering,
   lateral grip, handbrake drift, collisions against ~1,150 colliders via a spatial
   hash, off-road grip loss, and AI traffic that yields, brakes and honks.
+- **FADI taxi** — you drive a yellow cab with a glowing "FADI" roof sign and the
+  name lettered on both doors and the tailgate (procedural block letters, no
+  fonts or textures).
 - **Pedestrian NPCs** — 150+ walkers (in thobes, abayas, casual clothes and as
   children) stroll the sidewalks block by block, pause, use the painted zebra
   crossings to hop to neighbouring blocks, and dodge/hurry when your car comes
@@ -101,8 +104,8 @@ arabic-city-driver/
 │   ├── render/           ← shaders, renderer, mesh builder, models, ped_mesh, env
 │   └── ui/hud.js         ← HUD, minimap, banner
 └── tests/
-    ├── run_tests.mjs     ← 66 pure-logic tests (Node, no browser)
-    └── e2e.mjs           ← 19 end-to-end checks in headless Chromium (optional)
+    ├── run_tests.mjs     ← 67 pure-logic tests (Node, no browser)
+    └── e2e.mjs           ← 20 end-to-end checks in headless Chromium (optional)
 ```
 
 ## Build & test

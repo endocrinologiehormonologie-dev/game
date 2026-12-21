@@ -17,15 +17,16 @@ game set in a procedural Arabic desert medina — no Godot, no runtime
 dependencies. Open the file in a browser, or see
 `arabic-city-driver/README.md` for controls, architecture, build and tests.
 
-Version 2.3 adds a seeded chunked city generator (medina, mosque, souk, parks,
+Version 2.4 adds a seeded chunked city generator (medina, mosque, souk, parks,
 walled gates) with detailed modern facades, kerbs, street trees, lamps and
 signals; 120 Hz arcade physics; four cameras; lofted 3D cars in five body
-styles; a real sun shadow map, ACES tone mapping and procedural materials;
-time-of-day lighting; AI traffic; **150+ walking pedestrian NPCs** in thobes,
-abayas and casual clothes who use zebra crossings and dodge your car, with
-CPU-skinned walk cycles batched into one draw call; lantern collectibles;
-bilingual EN/AR UI; full settings; synthesised audio; and two test suites
-(66 unit + 19 headless-Chromium e2e). Rebuild with
+styles; **your yellow "FADI" taxi** with a glowing roof sign and lettering on
+the doors and tailgate; a real sun shadow map, ACES tone mapping and
+procedural materials; time-of-day lighting; AI traffic; **150+ walking
+pedestrian NPCs** in thobes, abayas and casual clothes who use zebra crossings
+and dodge your car, with CPU-skinned walk cycles batched into one draw call;
+lantern collectibles; bilingual EN/AR UI; full settings; synthesised audio;
+and two test suites (67 unit + 20 headless-Chromium e2e). Rebuild with
 `cd arabic-city-driver && npm run build`; test with `npm test`.
 
 ---

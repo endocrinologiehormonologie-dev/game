@@ -1,5 +1,26 @@
 # Changelog — Sahra City Driver
 
+## 2.4.0 — Fadi's taxi
+
+### Changed
+- **The player now drives "FADI", a yellow taxi**: the car is the `sport` body
+  in taxi yellow with a glowing roof sign and **FADI** lettering on all four
+  sides — both faces of the roof sign (lit panel, black lettering), both doors
+  (dark lettering wrapped onto the body skin) and the tailgate between the
+  plate and the tail light bar. Everything is emitted as geometry from a tiny
+  built-in 5×7 block-capital font (`emitLettering` in `src/render/car_mesh.js`)
+  — no fonts, textures or extra draw calls: the car is still one mesh.
+- `buildCar({ taxi: true, name: 'Fadi' })` adds the named sign + lettering;
+  `buildCar({ taxi: true })` still builds the plain sign used on traffic cabs.
+  Only the characters needed for block lettering are in the font (`A–Z`,
+  space; unknown characters are skipped).
+
+### Tests
+- 67 unit tests (new: named-taxi geometry — sign taller than the roof, lit
+  panel, lettering on roof sign front/back, both doors and the tailgate, every
+  glyph face wound outward) and 20 end-to-end checks (new: the player model is
+  the yellow `FADI` taxi and is uploaded as the `player` mesh).
+
 ## 2.3.0 — walking pedestrians
 
 ### Added

@@ -60,7 +60,8 @@ function boot() {
 
   // ---- models (smooth lofted cars — see render/car_mesh.js)
   const PLAYER_STYLE = 'sport';
-  const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.78, 0.13, 0.10] });
+  // the player drives Fadi's yellow taxi: roof sign, door + tailgate lettering
+  const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi' });
   renderer.uploadMesh('player', playerModel.vertices);
   const wheelM = buildWheel(playerModel.spec.wheelR, playerModel.spec.wheelW);
   renderer.uploadMesh('wheel', wheelM.vertices);
@@ -811,5 +812,5 @@ function boot() {
   audio.applySettings(settings);
 
   // expose for debugging / automated tests
-  window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
+  window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, playerModel, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
 }

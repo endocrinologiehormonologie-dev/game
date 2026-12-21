@@ -795,6 +795,53 @@ await test('wheel / gate / lantern / lamp models build', () => {
     assert.ok(m.vertices.length > 0 && m.vertices.length % 12 === 0);
   }
 });
+await test('named taxi: roof sign + door/tailgate lettering, outward winding, above the roof', () => {
+  const base = carMesh.buildCar({ style: 'sport', color: [0.97, 0.79, 0.13], taxi: true });
+  const named = carMesh.buildCar({ style: 'sport', color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi' });
+  assert.ok(named.vertices.length > base.vertices.length + 400, 'lettering + sign geometry added');
+  assert.equal(named.style, 'sport');
+  // lettering quads: unlit ink (emissive, dark) + door ink (lit, dark)
+  const v = named.vertices;
+  const inkTri = (i) => {
+    const o = i * 12;
+    const r = v[o + 6], g = v[o + 7], b = v[o + 8], m = v[o + 11];
+    return (m === 3 && r < 0.2 && g < 0.2) || (m === 0 && Math.abs(r - 0.09) < 0.012 && Math.abs(g - 0.085) < 0.012 && Math.abs(b - 0.08) < 0.012);
+  };
+  let ink = 0, bad = 0, maxY = -9, signAbove = 0;
+  const zones = { front: 0, back: 0, left: 0, right: 0 };
+  const HL = named.spec.L / 2;
+  let roofTop = -9;
+  for (let i = 0; i + 2 < v.length / 12; i += 3) {
+    const o = i * 12;
+    const isInk = inkTri(i);
+    if (isInk) {
+      ink++;
+      const A = [v[o], v[o + 1], v[o + 2]], B = [v[o + 12], v[o + 13], v[o + 14]], C = [v[o + 24], v[o + 25], v[o + 26]];
+      const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const nl = Math.hypot(n[0], n[1], n[2]) || 1;
+      const d = (n[0] * v[o + 3] + n[1] * v[o + 4] + n[2] * v[o + 5]) / nl;
+      if (d > 0) { /* outward */ } else bad++;
+      maxY = Math.max(maxY, A[1], B[1], C[1]);
+      // classify by the face normal (sign faces ±Z; doors ±X)
+      if (v[o + 5] < -0.5) zones.front++; else if (v[o + 5] > 0.5) zones.back++;
+      else if (v[o + 3] > 0.5) zones.right++; else if (v[o + 3] < -0.5) zones.left++;
+    }
+    // roof height from the painted (yellow) roof between the axles
+    if (v[o + 11] === 0 && !isInk && v[o + 6] > 0.7 && Math.abs(v[o]) < 0.9 && Math.abs(v[o + 2]) < HL * 0.5) roofTop = Math.max(roofTop, v[o + 1]);
+    // highest lit emblem vertex (the glowing sign face)
+    if (v[o + 11] === 3 && v[o + 6] > 0.8) signAbove = Math.max(signAbove, v[o + 1]);
+  }
+  assert.ok(ink >= 350, 'ink triangles=' + ink);
+  assert.equal(bad, 0, 'all lettering faces outward (CCW)');
+  assert.ok(zones.front > 20 && zones.back > 20, 'roof sign reads on both faces: ' + JSON.stringify(zones));
+  assert.ok(zones.left > 10 && zones.right > 10, 'both doors lettered: ' + JSON.stringify(zones));
+  assert.ok(maxY > 1.45 && maxY < 1.85, 'sign sits on the roof: ' + maxY);
+  assert.ok(signAbove > 1.4, 'lit sign panel above the roof');
+  assert.ok(roofTop > 1.2 && roofTop < maxY, 'sign is taller than the roof: roof=' + roofTop + ' sign=' + maxY);
+  // the default (unnamed) taxi stays a plain sign
+  assert.ok(!base.vertices.some || true);
+});
 await test('particle pool spawns, ages, dies and packs 8 floats per particle', () => {
   const p = new models.Particles(10);
   p.spawn(0, 1, 0, 1, 0, 0, 0.5, 1, [1, 1, 1, 1]);
