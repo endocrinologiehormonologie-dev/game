@@ -17,16 +17,23 @@ game set in a procedural Arabic desert medina — no Godot, no runtime
 dependencies. Open the file in a browser, or see
 `arabic-city-driver/README.md` for controls, architecture, build and tests.
 
-Version 2.4 adds a seeded chunked city generator (medina, mosque, souk, parks,
-walled gates) with detailed modern facades, kerbs, street trees, lamps and
-signals; 120 Hz arcade physics; four cameras; lofted 3D cars in five body
-styles; **your yellow "FADI" taxi** with a glowing roof sign and lettering on
-the doors and tailgate; a real sun shadow map, ACES tone mapping and
-procedural materials; time-of-day lighting; AI traffic; **150+ walking
-pedestrian NPCs** in thobes, abayas and casual clothes who use zebra crossings
-and dodge your car, with CPU-skinned walk cycles batched into one draw call;
-lantern collectibles; bilingual EN/AR UI; full settings; synthesised audio;
-and two test suites (67 unit + 20 headless-Chromium e2e). Rebuild with
+Version 2.5 adds **live traffic lights** at all 100 intersections (staggered
+two-phase signals with glowing lamp faces, green wave, stop-at-line rules,
+right-turn on red) and AI traffic that obeys them; **car damage** from
+accidents (five stages: darkening paint, lost power, engine smoke, wrecked
+car with fire); **police cars** in white/navy livery that patrol, stop at the
+lights and chase you with flashing strobes and a two-tone siren when you
+break the rules (red lights, wrong side of the road, crashes, hurting
+pedestrians) — wanted stars, BUSTED and impound; **pedestrians who can be
+knocked down, injured or killed** with a lying pose and respawn; Q/E
+indicators; and synthesised sound for all of it. On top of the v2.4 base: a
+seeded chunked medina (mosque, souk, parks, walled gates), 120 Hz arcade
+physics, four cameras, lofted 3D cars, **your yellow "FADI" taxi** with a
+glowing roof sign and door/tailgate lettering, a real sun shadow map, ACES
+tone mapping, procedural materials, time-of-day lighting, AI traffic,
+**150+ walking pedestrian NPCs** with CPU-skinned walk cycles in one draw
+call, lantern collectibles, bilingual EN/AR UI, full settings and synthesised
+audio. Two test suites (85 unit + 24 headless-Chromium e2e). Rebuild with
 `cd arabic-city-driver && npm run build`; test with `npm test`.
 
 ---

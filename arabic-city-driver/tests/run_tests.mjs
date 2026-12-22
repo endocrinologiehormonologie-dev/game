@@ -35,6 +35,10 @@ const envMod = await import('../src/render/env.js');
 const { MeshBuilder, STRIDE } = await import('../src/render/mesh.js');
 const models = await import('../src/render/models.js');
 const carMesh = await import('../src/render/car_mesh.js');
+const signalsMod = await import('../src/sim/signals.js');
+const damageMod = await import('../src/sim/damage.js');
+const policeMod = await import('../src/sim/police.js');
+const signalMesh = await import('../src/render/signal_mesh.js');
 
 const L = makeLayout('sahra-v2');
 const world = buildCity(L, 'sahra-v2');
@@ -851,6 +855,467 @@ await test('particle pool spawns, ages, dies and packs 8 floats per particle', (
   assert.equal(p.count, 0);
   for (let i = 0; i < 20; i++) p.spawn(0, 1, 0, 0, 0, 0, 10, 1, [1, 1, 1, 1]);
   assert.equal(p.count, 10, 'pool cap respected');
+});
+
+// ================================================================ traffic signals
+section('sim/signals');
+await test('signal phase: NS and EW never conflict, periods and stagger are sane', () => {
+  const P = signalsMod.cyclePeriod();
+  assert.equal(P, (signalsMod.SIGNAL.green + signalsMod.SIGNAL.yellow + signalsMod.SIGNAL.allRed) * 2);
+  const seen = new Set();
+  for (let t = 0; t < P * 2; t += 0.05) {
+    for (let i = 0; i <= 9; i++) for (let j = 0; j <= 9; j++) {
+      const st = signalsMod.signalAt(i, j, t);
+      assert.ok(st.remaining > 0 && st.remaining <= signalsMod.SIGNAL.green + 0.001);
+      const nsLit = st.ns !== 'red', ewLit = st.ew !== 'red';
+      assert.ok(!(nsLit && ewLit), 'conflicting phases at ' + t + ': ' + JSON.stringify(st));
+      seen.add(st.ns + '/' + st.ew);
+    }
+  }
+  for (const k of ['green/red', 'yellow/red', 'red/red', 'red/green', 'red/yellow']) assert.ok(seen.has(k), 'phase ' + k + ' never shown');
+  // stagger: a junction one step further along the grid runs SIGNAL.offset ahead
+  assert.equal(signalsMod.signalAt(4, 4, 3).ns, signalsMod.signalAt(5, 4, 3 - signalsMod.SIGNAL.offset).ns);
+  assert.equal(signalsMod.signalAt(4, 4, 3).remaining, signalsMod.signalAt(5, 4, 3 - signalsMod.SIGNAL.offset).remaining);
+  // deterministic clock
+  const sig = signalsMod.createSignals(9);
+  signalsMod.stepSignals(sig, 1.25); signalsMod.stepSignals(sig, 0.75);
+  assert.ok(Math.abs(sig.t - 2) < 1e-9);
+  assert.ok(Math.abs(signalsMod.signalAt(4, 4, sig.t).ns.localeCompare(signalsMod.signalAt(4, 4, 2).ns)) === 0);
+});
+await test('nextSignal: finds the junction ahead on the right-hand lane, colours from the clock', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const cx = L.streetC(4), cz = L.streetC(4);
+  // northbound at x = cx + 3.4 (right of the centre line) approaching (4,4) from the south
+  sig.t = 0;
+  const s = signalsMod.nextSignal(L, sig, cx + 3.4, cz + 40, 0, 70);
+  assert.ok(s, 'junction found');
+  assert.equal(s.i, 4); assert.equal(s.j, 4);
+  assert.equal(s.axis, 'ns');
+  assert.ok(Math.abs(s.along - 40) < 1e-6, 'along=' + s.along);
+  assert.ok(s.side > 0, 'car on the legal side: ' + s.side);
+  assert.ok(Math.abs(s.stopAt - (L.ROAD / 2 + signalsMod.SIGNAL.stopMargin)) < 1e-9);
+  assert.equal(s.color, s.state.ns);
+  // eastbound sees the EW colour at the same junction
+  const e = signalsMod.nextSignal(L, sig, cx - 40, cz + 3.4, Math.PI / 2, 70);
+  assert.equal(e.axis, 'ew'); assert.equal(e.i, 4); assert.equal(e.j, 4);
+  assert.equal(e.color, e.state.ew);
+  // off the streets (inside a block) there is no signal; looking away from a junction finds none
+  assert.equal(signalsMod.nextSignal(L, sig, L.blockA(2) + L.BLOCK / 2, L.blockA(2) + L.BLOCK / 2, 0, 70), null);
+  assert.equal(signalsMod.nextSignal(L, sig, cx + 3.4, cz + 60, Math.PI, 12), null);
+});
+await test('red / yellow / green rules: stop at the line, right-on-red after a full stop, clear the box', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const cx = L.streetC(4), cz = L.streetC(4);
+  // find a time at which the NS axis at (4,4) is red, one where it is yellow, one where it is green
+  let tRed = null, tYellow = null, tGreen = null;
+  for (let t = 0; t < signalsMod.cyclePeriod() * 2; t += 0.05) {
+    const st = signalsMod.signalAt(4, 4, t);
+    if (st.ns === 'red' && st.ew === 'green' && tRed === null) tRed = t;
+    if (st.ns === 'yellow' && tYellow === null) tYellow = t;
+    if (st.ns === 'green' && st.remaining > 6 && tGreen === null) tGreen = t;
+  }
+  assert.ok(tRed !== null && tYellow !== null && tGreen !== null, 'phases reachable');
+  const at = (z, speed, blinker = 0) => ({ x: cx + 3.4, z, h: 0, speed, blinker });
+  sig.t = tRed;
+  const rFar = signalsMod.canEnterJunction(L, sig, at(cz + 36, 10));
+  assert.equal(rFar.go, false); assert.equal(rFar.reason, 'red');
+  // a stopped car may turn right on red only with the indicator on
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 10.4, 0, 1)).reason, 'rightOnRed');
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 10.4, 0, 0)).reason, 'red');
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 10.4, 0, -1)).go, false, 'left on red is illegal');
+  // a car already inside the box always clears out
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 5, 8)).reason, 'box');
+  // approachSpeed slows for a red line far enough away to stop, but never speeds a car up
+  const slow = signalsMod.approachSpeed(L, sig, at(cz + 22, 12), 14);
+  assert.ok(slow < 14 && slow >= 0, 'approach red slow=' + slow);
+  assert.equal(signalsMod.approachSpeed(L, sig, at(cz + 22, 12), 3), 3, 'never exceeds baseSpeed');
+  // too far to matter and already past the line: the base speed is kept
+  assert.equal(signalsMod.approachSpeed(L, sig, at(cz + 56, 12), 14), 14, 'far away: no limit');
+  assert.equal(signalsMod.approachSpeed(L, sig, at(cz + 6, 12), 14), 14, 'inside the box: clear out');
+  sig.t = tGreen;
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 36, 10)).go, true);
+  assert.equal(signalsMod.approachSpeed(L, sig, at(cz + 40, 12), 14), 14);
+  sig.t = tYellow;
+  // yellow: stop only if there is comfortable room; otherwise carry on
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 10.2, 14)).reason, 'yellowGo');
+  assert.equal(signalsMod.canEnterJunction(L, sig, at(cz + 44, 4)).reason, 'yellow');
+});
+await test('redLightCrossed fires only on a forward crossing at speed, and isWrongSide detects the left lane', () => {
+  const cx = L.streetC(4), cz = L.streetC(4);
+  const s1 = { along: 9.4, stopAt: 9.2, color: 'red' }, s2 = { along: 8.9, stopAt: 9.2, color: 'red' };
+  assert.ok(signalsMod.redLightCrossed(s2, s1.along, 6), 'crossing on red detected');
+  assert.equal(signalsMod.redLightCrossed(s2, s1.along, 0.2), null, 'creeping over does not count');
+  assert.equal(signalsMod.redLightCrossed({ ...s2, color: 'green' }, s1.along, 6), null);
+  assert.equal(signalsMod.redLightCrossed({ along: 5, stopAt: 9.2, color: 'red' }, 5.2, 6), null, 'must cross this tick');
+  assert.equal(signalsMod.redLightCrossed(s2, undefined, 6), null);
+  // northbound: +X of the centre line is the right (legal) lane, −X is oncoming
+  assert.equal(signalsMod.isWrongSide(L, cx + 3.4, cz + 30, 0), false);
+  assert.equal(signalsMod.isWrongSide(L, cx - 3.4, cz + 30, 0), true);
+  // southbound is the mirror image
+  assert.equal(signalsMod.isWrongSide(L, cx - 3.4, cz + 30, Math.PI), false);
+  assert.equal(signalsMod.isWrongSide(L, cx + 3.4, cz + 30, Math.PI), true);
+  // eastbound: right is +Z; westbound: right is −Z
+  assert.equal(signalsMod.isWrongSide(L, cx + 30, cz + 3.4, Math.PI / 2), false);
+  assert.equal(signalsMod.isWrongSide(L, cx + 30, cz - 3.4, Math.PI / 2), true);
+  assert.equal(signalsMod.isWrongSide(L, cx + 30, cz - 3.4, -Math.PI / 2), false);
+  // deep off-road there is no street to be wrong on
+  assert.equal(signalsMod.isWrongSide(L, L.blockA(2) + L.BLOCK / 2, L.blockA(2) + L.BLOCK / 2, 0), false);
+});
+await test('traffic obeys the lights: no car runs a red over two minutes, queues form at the line', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const tr = trafficMod.createTraffic(buildTrafficLanes(L), rngMod.rngFor('t', 1), { layout: L, signals: sig });
+  let redRuns = 0, stoppedAtRed = 0, sawRed = 0;
+  const prev = tr.cars.map(() => null);
+  const dt = 1 / 60;
+  for (let step = 0; step < 120 * 60; step++) {
+    signalsMod.stepSignals(sig, dt);
+    trafficMod.stepTraffic(tr, null, dt);
+    for (let k = 0; k < tr.cars.length; k++) {
+      const c = tr.cars[k];
+      if (c.wrecked) { prev[k] = null; continue; }
+      const s = signalsMod.nextSignal(L, sig, c.x, c.z, c.h, 64);
+      if (!s) { prev[k] = null; continue; }
+      if (s.color === 'red') sawRed++;
+      if (s.color === 'red' && c.speed < 0.3 && s.along - s.stopAt > 0 && s.along - s.stopAt < 4) stoppedAtRed++;
+      const p = prev[k];
+      if (p && p.i === s.i && p.j === s.j && p.axis === s.axis && p.color === 'red' &&
+          p.along >= s.stopAt && s.along < s.stopAt && c.speed > 1.0) {
+        if (!(p.blinker === 1)) redRuns++;
+      }
+      prev[k] = { i: s.i, j: s.j, axis: s.axis, along: s.along, color: s.color, blinker: c.blinker };
+    }
+  }
+  assert.ok(sawRed > 1000, 'cars actually approached red lights: ' + sawRed);
+  assert.equal(redRuns, 0, 'traffic ran ' + redRuns + ' red lights');
+  assert.ok(stoppedAtRed > 100, 'cars queued at the stop line: ' + stoppedAtRed);
+  assert.ok(tr.cars.some((c) => c.signal !== null), 'signal state recorded per car');
+});
+await test('signal lamp mesh: four heads per junction, lit lens matches the live phase', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  sig.t = 0;
+  const data = new Float32Array(signalMesh.SIG_VERT_CAP * signalMesh.SIG_VERTS_PER_LAMP * 12);
+  const cx = L.streetC(4), cz = L.streetC(4);
+  const n = signalMesh.buildSignalLamps(data, L, sig, [cx, 4, cz], 20);
+  assert.ok(n > 0 && n % (4 * 3 * 6) === 0, 'whole junctions only: ' + n);
+  assert.ok(n <= signalMesh.SIG_VERT_CAP * signalMesh.SIG_VERTS_PER_LAMP, 'within the vertex cap');
+  // every triangle has finite geometry, unit-ish normals, emissive material and sits on a pole corner
+  const st = signalsMod.signalAt(4, 4, sig.t);
+  let litRed = 0, litAmber = 0, litGreen = 0, dimTris = 0, total = 0;
+  for (let i = 0; i < n; i += 3) {
+    const o = i * 12;
+    for (let k = 0; k < 12; k++) assert.ok(Number.isFinite(data[o + k]));
+    assert.equal(data[o + 11], 3, 'MAT_EMISSIVE');
+    assert.ok(Math.abs(Math.hypot(data[o + 3], data[o + 4], data[o + 5]) - 1) < 0.01, 'unit normal');
+    const px = Math.abs(Math.abs(data[o] - cx) - 9.2), pz = Math.abs(Math.abs(data[o + 2] - cz) - 9.2);
+    assert.ok(px < 0.5 && pz < 0.5, 'lamp sits on a signal housing: ' + data[o] + ',' + data[o + 2]);
+    const r = data[o + 6], g = data[o + 7], b = data[o + 8];
+    if (r > 0.9 && g < 0.3) litRed++; else if (r > 0.9 && g > 0.5) litAmber++; else if (g > 0.8) litGreen++; else dimTris++;
+    total++;
+  }
+  assert.ok(total > 0 && dimTris > 0, 'unlit lenses drawn dark: ' + dimTris);
+  // one lit lens per head (2 triangles); each head draws 3 lens quads (18 vertices)
+  const heads = n / (3 * signalMesh.SIG_VERTS_PER_LAMP);
+  assert.ok(heads >= 4 && heads % 4 === 0, 'heads come in junction lots of four: ' + heads);
+  assert.equal(litRed + litAmber + litGreen, heads * 2, 'exactly one lens lit per head');
+  if (st.ns === 'green') assert.ok(litGreen > litRed && litGreen > litAmber);
+  if (st.ns === 'red' && st.ew === 'green') assert.ok(litGreen > 0 && litAmber === 0);
+  // full-cycle sanity: amber appears when a phase turns yellow
+  let sawAmber = false;
+  for (let t = 0; t < signalsMod.cyclePeriod() && !sawAmber; t += 0.25) {
+    sig.t = t;
+    const m = signalMesh.buildSignalLamps(data, L, sig, [cx, 4, cz], 20);
+    for (let i = 0; i < m; i += 3) {
+      const o = i * 12;
+      if (data[o + 6] > 0.9 && data[o + 7] > 0.5 && data[o + 8] < 0.2) { sawAmber = true; break; }
+    }
+  }
+  assert.ok(sawAmber, 'amber lens lights up during the yellow phase');
+});
+
+// ================================================================ damage
+section('sim/damage');
+await test('applyDamage tracks health, stages, power and wrecking; repair resets', () => {
+  const e = {};
+  damageMod.initDamage(e);
+  assert.equal(e.health, damageMod.DAMAGE.maxHealth);
+  assert.equal(e.wrecked, false);
+  assert.equal(damageMod.damageStage(0), 0);
+  assert.equal(damageMod.applyDamage(e, 20), 20);
+  assert.ok(Math.abs(e.damage - 0.2) < 1e-9);
+  assert.equal(damageMod.damageStage(e.damage), 1);
+  assert.equal(damageMod.smokes(e.damage, e.wrecked), false);
+  damageMod.applyDamage(e, 30);
+  assert.equal(damageMod.damageStage(e.damage), 2);
+  assert.equal(damageMod.smokes(e.damage, e.wrecked), true);
+  assert.ok(damageMod.powerFactor(e.damage, e.wrecked) < 1 && damageMod.powerFactor(e.damage, e.wrecked) >= 0.4);
+  damageMod.applyDamage(e, 40);
+  assert.equal(damageMod.damageStage(e.damage), 3);
+  assert.equal(damageMod.applyDamage(e, 20), 10, 'health clamps at zero');
+  assert.equal(e.health, 0); assert.equal(e.damage, 1); assert.equal(e.wrecked, true);
+  assert.equal(damageMod.damageStage(e.damage), 4);
+  assert.equal(damageMod.powerFactor(e.damage, true), 0);
+  assert.equal(damageMod.smokes(e.damage, e.wrecked), true);
+  assert.equal(damageMod.applyDamage(e, 50), 0, 'wrecked cars take no more damage');
+  damageMod.repair(e);
+  assert.equal(e.health, 100); assert.equal(e.damage, 0); assert.equal(e.wrecked, false);
+  assert.equal(damageMod.applyDamage(e, 0), 0);
+  assert.equal(damageMod.applyDamage(e, -5), 0);
+  // tints darken monotonically; thresholds get worse
+  const t0 = damageMod.damageTint(0), t1 = damageMod.damageTint(1);
+  assert.deepEqual(t0, [1, 1, 1]);
+  assert.ok(t1[0] < 0.6 && t1[1] < 0.6 && t1[2] < 0.6);
+  assert.ok(damageMod.damageTint(0.5)[0] > t1[0]);
+});
+await test('impact/crash damage scale with speed above the thresholds', () => {
+  assert.equal(damageMod.impactDamage(2), 0, 'low-speed parking bumps are free');
+  assert.ok(damageMod.crashDamage(5) > 0 && damageMod.crashDamage(5) < damageMod.crashDamage(12));
+  assert.equal(damageMod.crashDamage(2), 0);
+  assert.ok(damageMod.DAMAGE.pedKillSpeed > damageMod.DAMAGE.pedMinImpact);
+});
+await test('stepCar: wall impacts damage the car, a wrecked engine is dead, reset repairs', () => {
+  const big = world.colliders.filter((c) => c.h > 6 && c.hw > 3).sort((a, b) => b.h - a.h)[0];
+  const car = createCarState(big.x, big.z + big.hd + 26, 0);
+  car.vz = -24; car.vF = 24; car.speed = 24;
+  let worst = 0, dealt = 0;
+  for (let i = 0; i < 240; i++) {
+    const r = stepCar(car, { throttle: 1, steer: 0 }, simWorld, 1 / 120);
+    if (r.impact > worst) worst = r.impact;
+    dealt += r.crash || 0;
+  }
+  assert.ok(worst > 6, 'wall impact registered: ' + worst);
+  assert.ok(dealt > 5, 'damage dealt: ' + dealt);
+  assert.ok(car.health < damageMod.DAMAGE.maxHealth, 'health dropped: ' + car.health);
+  assert.ok(Math.abs(car.damage - (1 - car.health / 100)) < 1e-9, 'damage derived from health');
+  // a slow nudge into a wall costs nothing
+  const soft = createCarState(big.x, big.z + big.hd + 8, 0);
+  soft.vz = -1.2; soft.vF = -1.2; soft.speed = 1.2;
+  let softDealt = 0;
+  for (let i = 0; i < 60; i++) softDealt += stepCar(soft, { throttle: 0, steer: 0 }, simWorld, 1 / 120).crash || 0;
+  assert.equal(softDealt, 0);
+  // wrecked: no throttle response, reset restores showroom condition
+  const dead = createCarState(0, 0, 0);
+  damageMod.applyDamage(dead, 100);
+  for (let i = 0; i < 180; i++) stepCar(dead, { throttle: 1, steer: 0 }, simWorld, 1 / 120);
+  assert.ok(dead.speed < 0.5, 'wrecked car does not drive: ' + dead.speed);
+  resetCar(dead, 0, 0, 0);
+  assert.equal(dead.health, 100); assert.equal(dead.damage, 0); assert.equal(dead.wrecked, false);
+  // heavy damage caps the top speed
+  const a = createCarState(0, 0, 0), b = createCarState(0, 0, 0);
+  damageMod.applyDamage(b, 75);
+  for (let i = 0; i < 900; i++) { stepCar(a, { throttle: 1, steer: 0 }, simWorld, 1 / 120); stepCar(b, { throttle: 1, steer: 0 }, simWorld, 1 / 120); }
+  assert.ok(b.speed < a.speed * 0.8, 'damaged top speed ' + b.speed + ' vs healthy ' + a.speed);
+});
+
+// ================================================================ police
+section('sim/police');
+await test('justice: crimes raise the wanted level, heat cools down, clearWanted wipes it', () => {
+  const j = policeMod.createJustice();
+  assert.equal(j.level, 0);
+  assert.equal(policeMod.reportCrime(j, 'redLight', 0, 0), 1);
+  assert.equal(policeMod.reportCrime(j, 'hitPedKilled', 0, 0), 2, 'heat 1+4=5 → two stars');
+  assert.equal(j.total, 2);
+  assert.equal(j.crimes.length, 2);
+  assert.equal(policeMod.clearWanted(j).level, 0);
+  assert.equal(j.heat, 0);
+  // five stars is the ceiling
+  for (let i = 0; i < 40; i++) policeMod.reportCrime(j, 'hitPedKilled', 0, 0);
+  assert.equal(j.level, 5);
+  assert.ok(j.crimes.length <= 24, 'crime log is bounded');
+  // after a quiet spell the heat drains and the level falls
+  const k = policeMod.createJustice(); policeMod.reportCrime(k, 'redLight', 0, 0);
+  assert.equal(k.level, 1);
+  for (let i = 0; i < 60 * 19; i++) policeMod.decayJustice(k, 1 / 60);
+  assert.equal(k.heat, 1, 'no cooling in the first 20 seconds');
+  let lvl = k.level;
+  for (let i = 0; i < 60 * 60 && lvl > 0; i++) lvl = policeMod.decayJustice(k, 1 / 60);
+  assert.equal(lvl, 0, 'heat decays back to zero');
+  assert.ok(k.heat < 1, 'heat drained below one star: ' + k.heat);
+});
+await test('police units patrol their lane routes and stay on the streets', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const pol = policeMod.createPolice(L, { hash: world.hash }, rngMod.rngFor('pol', 11), { count: 2, signals: sig });
+  assert.equal(pol.units.length, 2);
+  assert.ok(pol.units.every((u) => u.mode === 'patrol' && u.path.length >= 2 && Number.isFinite(u.x) && Number.isFinite(u.z)));
+  const start = pol.units.map((u) => ({ x: u.x, z: u.z }));
+  const far = { x: 9999, z: 9999, vx: 0, vz: 0, speed: 0 };
+  pol.others = [];
+  let travelled = pol.units.map(() => 0);
+  const last = pol.units.map((u) => ({ x: u.x, z: u.z }));
+  for (let i = 0; i < 60 * 60; i++) {
+    signalsMod.stepSignals(sig, 1 / 60);
+    policeMod.stepPolice(pol, far, 1 / 60);
+    pol.units.forEach((u, k) => {
+      travelled[k] += Math.hypot(u.x - last[k].x, u.z - last[k].z);
+      last[k] = { x: u.x, z: u.z };
+      assert.ok(Number.isFinite(u.x) && Number.isFinite(u.z) && Number.isFinite(u.h) && Number.isFinite(u.speed));
+      const onX = Math.min(...Array.from({ length: 10 }, (_, q) => Math.abs(u.x - L.streetC(q)))) < L.ROAD / 2 + 2;
+      const onZ = Math.min(...Array.from({ length: 10 }, (_, q) => Math.abs(u.z - L.streetC(q)))) < L.ROAD / 2 + 2;
+      assert.ok(onX || onZ, 'unit left the road: ' + u.x.toFixed(1) + ',' + u.z.toFixed(1));
+    });
+  }
+  for (let k = 0; k < pol.units.length; k++) assert.ok(travelled[k] > 150, 'unit ' + k + ' drove ' + travelled[k].toFixed(0) + ' m');
+  assert.ok(Math.hypot(pol.units[0].x - start[0].x, pol.units[0].z - start[0].z) > 5, 'units moved away from spawn');
+  assert.ok(pol.units.every((u) => u.mode === 'patrol'), 'no siren without a wanted driver');
+});
+await test('a crime dispatches a chase unit with its siren on and adds units up to the cap', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const cx = L.streetC(4), cz = L.streetC(4);
+  const pol = policeMod.createPolice(L, { hash: world.hash }, rngMod.rngFor('pol', 7), { count: 2, signals: sig });
+  pol.others = [];
+  const player = { x: cx + 3.4, z: cz + 20, vx: 0, vz: 0, speed: 0 };
+  pol.units[1].x = 600; pol.units[1].z = 600;
+  policeMod.reportCrime(pol.justice, 'hitPedKilled', player.x, player.z);
+  let evs = [];
+  for (let i = 0; i < 20; i++) evs.push(...policeMod.stepPolice(pol, player, 1 / 60));
+  assert.ok(evs.some((e) => e.type === 'siren'), 'siren event fired');
+  assert.ok(pol.units.some((u) => u.mode === 'chase' && u.siren > 0), 'unit chasing with siren');
+  // 3+ stars brings a second unit
+  while (pol.justice.level < 4) policeMod.reportCrime(pol.justice, 'hitPedKilled', player.x, player.z);
+  for (let i = 0; i < 10; i++) policeMod.stepPolice(pol, player, 1 / 60);
+  assert.ok(pol.units.filter((u) => u.mode === 'chase').length >= 2, 'second unit joins at high wanted level');
+  // spawning respects the unit cap and the minimum distance from the player
+  const before = pol.units.length;
+  let added = 0;
+  for (let i = 0; i < 6; i++) {
+    const nu = policeMod.spawnUnitNear(pol, player.x, player.z, 70);
+    if (nu) { added++; assert.ok(Math.hypot(nu.x - player.x, nu.z - player.z) >= 70, 'spawned too close'); }
+  }
+  assert.ok(pol.units.length <= policeMod.POLICE.maxUnits, 'unit cap respected: ' + pol.units.length);
+  assert.equal(pol.units.length, before + added);
+  assert.ok(added <= policeMod.POLICE.maxUnits - before);
+});
+await test('a chasing unit catches the player, wrecks into a bust, and the wanted level clears', () => {
+  const sig = signalsMod.createSignals(L.GRID);
+  const cx = L.streetC(4), cz = L.streetC(4);
+  const pol = policeMod.createPolice(L, { hash: world.hash }, rngMod.rngFor('pol', 7), { count: 2, signals: sig });
+  const player = { x: cx + 3.4, z: cz + 30, vx: 0, vz: 0, speed: 0 };
+  pol.others = [player];
+  pol.units[1].x = 600; pol.units[1].z = 600;
+  policeMod.reportCrime(pol.justice, 'hitPedKilled', player.x, player.z);
+  assert.ok(pol.justice.level >= 1);
+  const u = pol.units[0];
+  // start the unit out on the avenue, heading toward a stationary player
+  u.x = cx + 3.4; u.z = cz; u.h = Math.PI; u.mode = 'patrol'; u.speed = 0;
+  let reached = null, minD = Infinity, busted = null;
+  for (let i = 0; i < 60 * 60; i++) {
+    signalsMod.stepSignals(sig, 1 / 60);
+    const evs = policeMod.stepPolice(pol, player, 1 / 60);
+    const d = Math.hypot(u.x - player.x, u.z - player.z);
+    minD = Math.min(minD, d);
+    if (d < 8 && reached === null) reached = i / 60;
+    const b = evs.find((e) => e.type === 'busted');
+    if (b) { busted = { at: i / 60, evs: evs.map((e) => e.type) }; break; }
+    player.x = cx + 3.4; player.z = cz + 30; player.vx = 0; player.vz = 0; player.speed = 0; // hold still
+  }
+  assert.ok(reached !== null, 'chase unit reached the player, min distance ' + minD.toFixed(1));
+  assert.ok(minD < 4.5, 'unit pulled up alongside: ' + minD.toFixed(2));
+  assert.ok(busted, 'BUSTED fires when the player stands still next to a chasing unit');
+  assert.equal(pol.justice.level, 0, 'wanted cleared after the bust');
+  assert.ok(pol.units.every((u2) => u2.mode !== 'chase'), 'units return to patrol');
+});
+await test('police cars are separate meshes: strobe bar and amber indicator models use the dynamic lamps', () => {
+  const strobe = models.buildPoliceStrobeModel();
+  const blL = models.buildBlinkerModel(-1), blR = models.buildBlinkerModel(1);
+  const mats = (v) => { const s = new Set(); for (let i = 0; i < v.length; i += 12) s.add(v[i + 11]); return [...s].sort(); };
+  assert.deepEqual(mats(strobe.vertices), [14, 15], 'red + blue strobe materials');
+  assert.deepEqual(mats(blL.vertices), [13], 'amber indicator material');
+  assert.deepEqual(mats(blR.vertices), [13]);
+  assert.equal(strobe.vertices.length / 12, 72, 'two strobe boxes × 36 vertices');
+  assert.ok(blL.vertices.length > 0 && blR.vertices.length > 0);
+  // left and right blinkers mirror each other across the car body
+  let minL = Infinity, maxR = -Infinity;
+  for (let i = 0; i < blL.vertices.length; i += 12) minL = Math.min(minL, blL.vertices[i]);
+  for (let i = 0; i < blR.vertices.length; i += 12) maxR = Math.max(maxR, blR.vertices[i]);
+  assert.ok(minL < -0.5 && maxR > 0.5, 'blinkers sit on opposite flanks: ' + minL + ' / ' + maxR);
+  // police livery adds the blue stripe + POLICE door lettering to the base body
+  const base = carMesh.buildCar({ style: 'sedan', color: [0.92, 0.92, 0.93], taxi: false });
+  const cop = carMesh.buildCar({ style: 'sedan', color: [0.92, 0.92, 0.93], taxi: false, police: true });
+  assert.ok(cop.vertices.length > base.vertices.length, 'police extras add geometry');
+  let navy = 0, litWhite = 0;
+  for (let i = 0; i < cop.vertices.length; i += 12) {
+    const r = cop.vertices[i + 6], g = cop.vertices[i + 7], b = cop.vertices[i + 8], m = cop.vertices[i + 11];
+    if (Math.abs(r - 0.07) < 0.01 && Math.abs(g - 0.16) < 0.01 && Math.abs(b - 0.42) < 0.01) navy++;
+    if (m === 3 && r > 0.9 && g > 0.9 && b > 0.9) litWhite++;
+  }
+  assert.ok(navy > 100, 'navy flank stripe: ' + navy);
+  assert.ok(litWhite > 100, 'lit POLICE lettering: ' + litWhite);
+});
+
+// ================================================================ pedestrians: injuries
+section('sim/pedestrians (injuries)');
+await test('a slow hit knocks a walker down and injures them; they get back up', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 5), rngMod.rngFor('peds-step', 5));
+  const p = st.list[0];
+  const car = { x: p.x, z: p.z, vx: 0, vz: -4.5, speed: 4.5, h: 0 };
+  const evs = pedMod.stepPedestrians(st, car, 1 / 60);
+  assert.ok(evs.some((e) => e.type === 'hit'), 'hit event');
+  assert.ok(evs.some((e) => e.type === 'injured'), 'injured event');
+  assert.ok(p.health < 100 && p.health > 0, 'health lost but alive: ' + p.health);
+  assert.ok(p.down > 0 && p.hurt > 0, 'knocked down and hurt');
+  assert.equal(p.dead, false);
+  let cas = pedMod.pedCasualties(st);
+  assert.equal(cas.dead, 0); assert.ok(cas.injured >= 1); assert.ok(cas.down >= 1);
+  // knocked along the car's travel direction and lying flat
+  assert.ok(p.vz < -1, 'knocked forward: ' + p.vz);
+  const away = { x: 9999, z: 9999, vx: 0, vz: 0, speed: 0 };
+  for (let i = 0; i < 60 * 4; i++) pedMod.stepPedestrians(st, away, 1 / 60);
+  assert.equal(p.dead, false, 'survived');
+  assert.equal(p.down, 0, 'back on their feet');
+  assert.ok(p.health < 100, 'still injured');
+  // limping: slower than a healthy walker, and recovers over time
+  assert.ok(p.speed <= p.baseSpeed * pedMod.PED.injuredSpeedK + 1e-6 || p.hurt > 0, 'limps');
+  for (let i = 0; i < 60 * 30; i++) pedMod.stepPedestrians(st, away, 1 / 60);
+  assert.ok(p.health > 60, 'recovers slowly: ' + p.health.toFixed(1));
+});
+await test('a fast hit kills a walker (lying pose, casualty count, body respawns later)', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 6), rngMod.rngFor('peds-step', 6));
+  const p = st.list[1];
+  const car = { x: p.x, z: p.z, vx: 0, vz: -13, speed: 13, h: 0 };
+  const first = pedMod.stepPedestrians(st, car, 1 / 60);
+  assert.ok(first.some((e) => e.type === 'hit'));
+  assert.equal(p.health, 0, 'fatal speed is an instant kill');
+  const away = { x: 9999, z: 9999, vx: 0, vz: 0, speed: 0 };
+  let deadEv = null;
+  for (let i = 0; i < 120 && !deadEv; i++) deadEv = pedMod.stepPedestrians(st, away, 1 / 60).find((e) => e.type === 'dead');
+  assert.ok(deadEv, 'dead event fires once down');
+  assert.equal(deadEv.by, car);
+  assert.equal(p.dead, true);
+  assert.equal(p.fall, 1, 'lying flat');
+  // respawn: after reviveTime a fresh walker takes the same slot
+  for (let i = 0; i < Math.ceil(pedMod.PED.reviveTime * 60) + 30; i++) pedMod.stepPedestrians(st, away, 1 / 60);
+  assert.equal(p.dead, false, 'replaced after reviveTime');
+  assert.equal(p.health, 100);
+  assert.equal(p.fall, 0);
+  assert.equal(pedMod.pedCasualties(st).dead, 0);
+});
+await test('only real cars hurt walkers: other traffic in opts.cars can too, a parked car cannot', () => {
+  const st = pedMod.createPedestrians(L, rngMod.rngFor('peds', 7), rngMod.rngFor('peds-step', 7));
+  const p = st.list[2];
+  // slow rolling contact only stumbles
+  const slow = { x: p.x, z: p.z, vx: 0, vz: -0.8, speed: 0.8, h: 0 };
+  const evs = pedMod.stepPedestrians(st, slow, 1 / 60);
+  assert.equal(evs.length, 0, 'below stumbleSpeed: no hit');
+  assert.equal(p.health, 100);
+  // a traffic car passing through the walker via opts.cars hurts them but is not "the player"
+  const bus = { x: p.x, z: p.z, vx: 0, vz: -6, speed: 6, h: 0 };
+  const evs2 = pedMod.stepPedestrians(st, null, 1 / 60, { cars: [bus] });
+  const hit = evs2.find((e) => e.type === 'hit');
+  assert.ok(hit, 'AI car can hit a walker');
+  assert.equal(hit.by, bus);
+  assert.ok(p.health < 100);
+});
+
+// ================================================================ i18n (v2.5 strings)
+section('core/i18n (v2.5)');
+await test('traffic / police / damage strings exist in English and Arabic and nothing is missing', () => {
+  assert.deepEqual(i18n.missingKeys(), []);
+  const keys = ['msgRedLight', 'msgWrongSide', 'msgWanted', 'msgCleared', 'msgBusted', 'msgWrecked', 'msgWreckedPlayer', 'msgRepaired', 'msgPedInjured', 'msgPedKilled', 'lblDamage', 'lblWanted', 'lblSignal', 'sigRed', 'sigYellow', 'sigGreen', 'ctrlBlinker'];
+  for (const k of keys) {
+    for (const lang of ['en', 'ar']) {
+      const v = i18n.t(lang, k);
+      assert.ok(v && v !== k && v.length > 0, lang + '.' + k + ' missing');
+    }
+  }
 });
 
 // ================================================================ summary

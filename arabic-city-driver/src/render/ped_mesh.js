@@ -236,12 +236,32 @@ const _w = new Float32Array(3);
 function posePed(out, baseV, tmpl, p, hipDrop) {
   const look = p.look;
   const B = look.build, H = look.height;
-  const c = Math.cos(p.h), s = Math.sin(p.h);
-  // Ryaw: x' = c*x - s*z ; z' = s*x + c*z (matches mat4FromYaw)
-  _Yaw[0] = c; _Yaw[1] = 0; _Yaw[2] = -s;
-  _Yaw[3] = 0; _Yaw[4] = 1; _Yaw[5] = 0;
-  _Yaw[6] = s; _Yaw[7] = 0; _Yaw[8] = c;
-  const tx = p.x, ty = p.y + hipDrop, tz = p.z;
+  // ---- knocked down / dead: rotate the whole body about the feet' pivot so
+  // it ends up flat on the ground along its fall direction (eased by p.fall).
+  const fall = p.fall || 0;
+  let c = Math.cos(p.h), s = Math.sin(p.h);
+  hipDrop = hipDrop || 0;
+  let baseY = p.y + hipDrop * (1 - fall), baseOffZ = 0;
+  if (fall > 0.001) {
+    // build R = Ryaw(h) * Rx(pitch) with pitch = -fall * 1.45 rad (tips backward
+    // around the feet, head ends up on the ground toward +Z of the fall dir)
+    const pitch = -Math.sin(Math.min(1, fall) * Math.PI * 0.5) * Math.PI * 0.5;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    // Ryaw * Rx(column-major 3×3): row-major product
+    const y0 = c, y1 = -s;            // Ryaw row 0: [c, 0, -s]
+    const z0 = s, z1 = c;             // Ryaw row 2: [s, 0, c]
+    // Ryaw * Rx where Rx = [[1,0,0],[0,cp,-sp],[0,sp,cp]]
+    _Yaw[0] = y0;          _Yaw[1] = y1 * sp;  _Yaw[2] = y1 * cp;
+    _Yaw[3] = 0;           _Yaw[4] = cp;       _Yaw[5] = -sp;
+    _Yaw[6] = z0;          _Yaw[7] = z1 * sp;  _Yaw[8] = z1 * cp;
+  } else {
+    // Ryaw: x' = c*x - s*z ; z' = s*x + c*z (matches mat4FromYaw)
+    _Yaw[0] = c; _Yaw[1] = 0; _Yaw[2] = -s;
+    _Yaw[3] = 0; _Yaw[4] = 1; _Yaw[5] = 0;
+    _Yaw[6] = s; _Yaw[7] = 0; _Yaw[8] = c;
+  }
+  const yawC = Math.cos(p.h), yawS = Math.sin(p.h);
+  const tx = p.x, ty = baseY, tz = p.z;
   const parts = tmpl.parts;
   const tv = tmpl.verts;
 
@@ -261,9 +281,9 @@ function posePed(out, baseV, tmpl, p, hipDrop) {
     const dx = wpx - (R[0] * rx + R[1] * ry + R[2] * rz);
     const dy = wpy - (R[3] * rx + R[4] * ry + R[5] * rz);
     const dz = wpz - (R[6] * rx + R[7] * ry + R[8] * rz);
-    const bx = tx + c * dx - s * dz;
+    const bx = tx + yawC * dx - yawS * dz;
     const by = ty + dy;
-    const bz = tz + s * dx + c * dz;
+    const bz = tz + yawS * dx + yawC * dz;
     let so = part.start * 12;
     let o = (baseV + part.start) * 12;
     const oEnd = (baseV + part.end) * 12;

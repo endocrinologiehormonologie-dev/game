@@ -55,6 +55,45 @@ export function buildLampModel() {
   return { vertices: mb.buildVertexArray().slice(), indices: null };
 }
 
+/** Traffic signal head: three lenses on a bar. One mesh per lamp colour state
+ *  is not needed — instead render a single housing-facing lens quad set whose
+ *  vertices are tinted per state (MAT_EMISSIVE), drawn at each signal. */
+export function buildSignalLenses() {
+  const mb = new MeshBuilder(32);
+  // front face of the housing looks toward -Z in local space; lenses stacked:
+  // top = red (y +0.38), middle = amber (y 0), bottom = green (y -0.38)
+  const off = 0.232;
+  const cols = [[1.0, 0.12, 0.08], [1.0, 0.72, 0.10], [0.12, 0.95, 0.34]];
+  for (let k = 0; k < 3; k++) {
+    const y = 0.38 - k * 0.38;
+    mb.box(0, y, -off, 0.20, 0.24, 0.035, cols[k], 0, { mat: MAT_EMISSIVE });
+  }
+  return { vertices: mb.buildVertexArray().slice(), indices: null };
+}
+
+/** Police light-bar strobes (drawn only while the siren is on): red left, blue
+ *  right, using the dynamic lamp materials (14 = red strobe, 15 = blue). */
+export function buildPoliceStrobeModel() {
+  const mb = new MeshBuilder(64);
+  const y = 1.58, z = -0.55;   // sits just above the roof light bar of the sedan/suv
+  mb.box(-0.36, y, z, 0.36, 0.12, 0.22, [1.0, 0.12, 0.08], 0, { mat: 14 });
+  mb.box(0.36, y, z, 0.36, 0.12, 0.22, [0.14, 0.36, 1.0], 0, { mat: 15 });
+  return { vertices: mb.buildVertexArray().slice(), indices: null };
+}
+
+/** Turn-signal lamps for a car body (amber), one mesh per side.
+ *  side = -1 left (−X), +1 right (+X). Drawn over a vehicle while it blinks. */
+export function buildBlinkerModel(side) {
+  const mb = new MeshBuilder(96);
+  const amber = [1.0, 0.62, 0.08];
+  const x = side * 0.80;
+  for (const z of [-2.02, 2.02]) {
+    mb.box(x, 0.70, z, 0.20, 0.10, 0.08, amber, 0, { mat: 13 });
+    mb.box(x, 0.70, z + (z < 0 ? -0.005 : 0.005), 0.10, 0.16, 0.06, amber, 0, { mat: 13 });
+  }
+  return { vertices: mb.buildVertexArray().slice(), indices: null };
+}
+
 /** Dust/smoke particle pool rendered as GL_POINTS. */
 export class Particles {
   constructor(max = 600) {

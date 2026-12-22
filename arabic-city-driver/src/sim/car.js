@@ -3,6 +3,7 @@
 // +PI/2 = east = +X). Steering right (D) increases h.
 
 import { clamp, wrapAngle, headingVec, rightVec } from '../core/math.js';
+import { initDamage, repair, applyDamage, impactDamage, powerFactor } from './damage.js';
 
 export const CAR = {
   length: 4.3,
@@ -27,7 +28,7 @@ export const CAR = {
 };
 
 export function createCarState(x = 0, z = 0, h = 0) {
-  return {
+  const car = {
     x, z, h,
     vx: 0, vz: 0,           // world velocity
     vF: 0, vR: 0,           // body-frame velocity (forward, right)
@@ -39,7 +40,12 @@ export function createCarState(x = 0, z = 0, h = 0) {
     throttle: 0, brake: 0,
     yawRate: 0,
     speed: 0,
+    health: 100, damage: 0, wrecked: false,
+    blinker: 0,             // 0 none, -1 left indicator, +1 right indicator
+    crash: 0,               // damage applied this tick (for sfx / hud)
   };
+  initDamage(car);
+  return car;
 }
 
 /**
@@ -54,6 +60,9 @@ export function stepCar(car, input, world, dt) {
   const throttle = clamp(input.throttle || 0, -1, 1);
   const steerIn = clamp(input.steer || 0, -1, 1);
   const hb = !!input.handbrake;
+  // damage: a broken engine loses power; a wrecked one is dead
+  if (car.health === undefined) initDamage(car);
+  const power = powerFactor(car.damage, car.wrecked);
 
   const fwd = headingVec(car.h);
   const right = rightVec(car.h);
@@ -62,23 +71,24 @@ export function stepCar(car, input, world, dt) {
 
   // --- longitudinal forces
   const MAX = CAR.maxSpeed;
-  if (throttle > 0.01) {
+  if (throttle > 0.01 && power > 0) {
     if (vF < -0.5) vF += CAR.brakeForce * throttle * dt;         // braking out of reverse
     else {
-      const falloff = 1 - clamp(vF / MAX, 0, 1) * 0.82;           // engine torque falls with speed
-      vF += CAR.accel * throttle * falloff * dt;
+      const falloff = 1 - clamp(vF / (MAX * power), 0, 1) * 0.82; // engine torque falls with speed
+      vF += CAR.accel * throttle * falloff * power * dt;
     }
-  } else if (throttle < -0.01) {
-    if (vF > 0.5) vF += CAR.brakeForce * throttle * dt;           // braking
-    else if (vF > CAR.maxReverse) vF += CAR.reverseAccel * throttle * dt; // reversing
+  } else if (throttle < -0.01 && !car.wrecked) {
+    if (vF > 0.5) vF += CAR.brakeForce * throttle * dt * (0.6 + 0.4 * power); // braking
+    else if (vF > CAR.maxReverse) vF += CAR.reverseAccel * throttle * dt * power; // reversing
   }
   // drag + rolling resistance
   const speedAbs = Math.abs(vF);
   const dragAcc = CAR.drag * 0.004 * vF * speedAbs + Math.sign(vF) * (throttle === 0 ? CAR.rollResist : 0.25);
   vF -= dragAcc * dt;
   if (throttle === 0 && Math.abs(vF) < 0.25) vF = 0;
-  // hard speed limits
-  if (vF > CAR.maxSpeed) vF = CAR.maxSpeed;
+  // hard speed limits (a damaged engine tops out lower)
+  const maxNow = CAR.maxSpeed * Math.max(0.38, power);
+  if (vF > maxNow) vF = maxNow;
   if (vF < CAR.maxReverse) vF = CAR.maxReverse;
 
   // handbrake slows the car and cuts rear grip
@@ -165,7 +175,13 @@ export function stepCar(car, input, world, dt) {
   car.throttle = throttle;
   car.brake = throttle < 0 && car.vF > 0.5 ? 1 : 0;
   car.offroad = world && world.roadBounds ? isOffroad(car.x, car.z, world.roadBounds) : false;
-  return { collided: impact > 0.5, impact };
+  // --- crash damage from the impulse that just happened
+  car.crash = 0;
+  if (impact > 0.5) {
+    const dmg = impactDamage(impact);
+    if (dmg > 0) car.crash = applyDamage(car, dmg);
+  }
+  return { collided: impact > 0.5, impact, crash: car.crash };
 }
 
 /** True when the car is outside the asphalt (on sand → lower grip + dust). */
@@ -192,5 +208,7 @@ export function resetCar(car, x, z, h) {
   car.x = x; car.z = z; car.h = h;
   car.vx = 0; car.vz = 0; car.vF = 0; car.vR = 0;
   car.steer = 0; car.slip = 0; car.impact = 0; car.yawRate = 0; car.speed = 0;
+  car.blinker = 0; car.crash = 0;
+  repair(car);
   return car;
 }

@@ -775,6 +775,55 @@ export function buildCar(opts = {}) {
     MB.box(0, roofY + 0.105, 0.06 * HL, 0.58, 0.17, 0.20, [1.0, 0.84, 0.25], 0, { mat: MAT_EMISSIVE });
     MB.box(0, roofY + 0.015, 0.06 * HL, 0.46, 0.05, 0.24, trim);
   }
+  if (opts.police) {
+    // ---- police livery: blue flank stripe, "POLICE" door lettering, roof light bar
+    const navy = [0.07, 0.16, 0.42];
+    const stripeY0 = botAt(0) + (topAt(0) - botAt(0)) * 0.54;
+    for (const sgn of [-1, 1]) {
+      for (let k = 0; k < 6; k++) {
+        const t0 = mix(glassFrontT + 0.02, glassRearT - 0.02, k / 6), t1 = mix(glassFrontT + 0.02, glassRearT - 0.02, (k + 1) / 6);
+        const tm = (t0 + t1) / 2, y = stripeY0;
+        const x = surfaceX(tm, y);
+        const dx = surfaceX(t1, y) - surfaceX(t0, y);
+        const yaw = Math.atan2(dx, (t1 - t0) * HL);
+        MB.box(sgn * (x + 0.008), y, tm * HL, 0.022, 0.16, Math.abs((t1 - t0) * HL) + 0.02, navy, sgn > 0 ? -yaw : yaw);
+      }
+    }
+    // "POLICE" on both doors, wrapped onto the skin like the taxi lettering
+    const pCell = 0.24 / 7;
+    const pW = letteringWidth('POLICE', pCell);
+    const pz0 = zF + Rarch + 0.18, pz1 = zR - Rarch - 0.18;
+    const pMid = (pz0 + pz1) / 2;
+    const pCell2 = Math.min(pCell, ((pz1 - pz0 - 0.1) / pW) * pCell);
+    const pW2 = letteringWidth('POLICE', pCell2);
+    const pBase = stripeY0 + 0.11;
+    const white = [0.96, 0.96, 0.97];
+    for (const sgn of [-1, 1]) {
+      const zStart = pMid + sgn * (pW2 / 2);
+      emitLettering(MB, 'POLICE', {
+        cell: pCell2, col: white, mat: MAT_EMISSIVE, normal: [sgn, 0, 0],
+        map: (u, v) => {
+          const z = zStart - sgn * u, y = pBase + v;
+          const x = surfaceX(clamp(z / HL, -1, 1), clamp(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.022;
+          return [sgn * x, y, z];
+        },
+      });
+    }
+    // roof light bar: dark base + red lamp (left) + blue lamp (right) + centre
+    // clear — the lamps are dark housings here; the flashing strobes are drawn
+    // dynamically on top (render/models.js buildPoliceStrobeModel) only while
+    // the siren is on.
+    const lbZ = (0.5 * (roofStartT + roofEndT)) * HL * 0.55;
+    const lbY = roofY + 0.075;
+    MB.box(0, lbY - 0.03, lbZ, 1.08, 0.055, 0.24, trim);
+    MB.box(-0.36, lbY + 0.035, lbZ, 0.34, 0.105, 0.20, [0.34, 0.045, 0.04]);
+    MB.box(0.36, lbY + 0.035, lbZ, 0.34, 0.105, 0.20, [0.04, 0.09, 0.34]);
+    MB.box(0, lbY + 0.035, lbZ, 0.16, 0.09, 0.18, [0.62, 0.62, 0.58]);
+    // push bar on the nose
+    MB.box(0, noseMidY - noseH * 0.02, zF0 - 0.06, noseHW * 1.15, 0.08, 0.07, [0.10, 0.11, 0.13]);
+    for (const sgn of [-1, 1]) MB.box(sgn * noseHW * 0.42, noseMidY + noseH * 0.1, zF0 - 0.06, 0.05, 0.32, 0.07, [0.10, 0.11, 0.13]);
+    MB.box(0, noseMidY + noseH * 0.34, zF0 - 0.06, noseHW * 1.15, 0.07, 0.07, [0.10, 0.11, 0.13]);
+  }
 
   // ------------------------------------------------------------ wheels
   const trackHalf = HW - S.wheelW / 2 - 0.015;

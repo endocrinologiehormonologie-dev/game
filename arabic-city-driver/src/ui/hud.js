@@ -2,6 +2,7 @@
 
 import { t } from '../core/i18n.js';
 import { formatTime } from '../core/math.js';
+import { signalAt } from '../sim/signals.js';
 
 export function setText(id, text) {
   const el = document.getElementById(id);
@@ -131,6 +132,29 @@ export class Minimap {
         ctx.beginPath();
         ctx.arc(o(pd.x), o(pd.z), 1.05, 0, Math.PI * 2);
         ctx.fill();
+      }
+    }
+    // traffic signals: tiny coloured dots at every junction (live state)
+    if (state.signals && state.layout) {
+      const L2 = state.layout, N = L2.GRID + 1;
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const st = signalAt(i, j, state.signals.t);
+        const x = o(L2.streetC(i)), y = o(L2.streetC(j));
+        ctx.fillStyle = st.ns === 'green' ? '#59d46a' : st.ns === 'yellow' ? '#ffc03a' : '#e8503a';
+        ctx.beginPath(); ctx.arc(x, y, 2.1, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = st.ew === 'green' ? '#59d46a' : st.ew === 'yellow' ? '#ffc03a' : '#e8503a';
+        ctx.beginPath(); ctx.arc(x + 3.1, y + 3.1, 2.1, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+    // police units: blue/red flashing blips
+    if (state.police) {
+      const flash = Math.floor(performance.now() / 240) % 2 === 0;
+      for (const u of state.police) {
+        ctx.fillStyle = u.mode === 'chase' ? (flash ? '#ff4a3a' : '#3a7bff') : '#7fa6e8';
+        ctx.beginPath();
+        ctx.arc(o(u.x), o(u.z), u.mode === 'chase' ? 3.6 : 2.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 0.8; ctx.stroke();
       }
     }
     // traffic

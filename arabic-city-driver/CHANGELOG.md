@@ -1,5 +1,76 @@
 # Changelog — Sahra City Driver
 
+## 2.5.0 — lights, law and damage
+
+### Added
+- **Live traffic lights** (`src/sim/signals.js`, `src/render/signal_mesh.js`):
+  every one of the 100 grid intersections now runs a two-phase signal
+  (15 s green + 3 s amber + 1.4 s all-red per axis, staggered by 4.2 s per
+  grid step so an avenue is a green wave). The city mesh carries 4-sided
+  signal poles and housings on all four corners of every junction; the glowing
+  lenses are streamed each frame into one dynamic mesh (`signals`) that shows
+  the live red / amber / green state, with unlit lenses drawn as dark glass.
+  `signalAt`, `nextSignal`, `canEnterJunction`, `approachSpeed` and
+  `redLightCrossed` implement the rules: stop at the line on red, stop on
+  amber when you can still brake comfortably, right turn on red only after a
+  full stop with the indicator on, and always clear the junction box.
+- **Traffic obeys the lights** (`src/sim/traffic.js`): the 37 ambient cars
+  time their approach with `approachSpeed`, hold the stop line on red and
+  amber, flash their right indicator before every loop corner, queue behind
+  each other and honk only at real blockers (never at a red light), and can
+  now take damage in crashes.
+- **Vehicle damage** (`src/sim/damage.js`): every player, traffic and police
+  car carries `health` / `damage` / `wrecked`. Wall impacts and car-to-car
+  closing speeds above 3.2 m/s add damage; five stages change the look and the
+  drive — darkened/scorched paint (`damageTint`), reduced power and top speed
+  (`powerFactor`), engine smoke from stage 2, heavy smoke and fire when
+  wrecked (dead engine). `R` repairs the car and the banner says so.
+- **Police** (`src/sim/police.js`, `src/render/car_mesh.js` `opts.police`,
+  `buildPoliceStrobeModel`): two patrol cars in white/navy livery with a
+  "POLICE" door lettering, blue flank stripe, push bar and a roof light bar,
+  driving lane-following road-graph routes and stopping at red lights. Offences
+  (running a red light, driving on the wrong side of the centre line, hitting
+  a car, injuring or killing a pedestrian) feed a heat / wanted system (1–5
+  stars, cools down while you behave). At one star a unit switches to chase
+  mode with a flashing red/blue strobe bar, distance-weighted two-tone siren,
+  and extra units join up to four at high wanted levels. A chasing car that
+  pins you at a standstill for 1.6 s → BUSTED, wanted cleared, car impounded
+  back onto the road. `Q` / `E` toggle the player's left / right indicators
+  (with relay tick and pulsing lamps on every blinking car).
+- **Pedestrian injuries & deaths** (`src/sim/pedestrians.js`): car contact now
+  uses the oriented car footprint instead of a small circle. A hit above
+  2.6 m/s knocks a walker down along the car's motion; they lose health, lie
+  flat (tilted `fall` pose in `ped_mesh`), then either get up with a limp and
+  slowly recover, or die (fatal above 11 m/s) and are replaced by a fresh
+  pedestrian after 14 s. Traffic and police cars can hit walkers too; only the
+  player's hits are reported as crimes.
+- **Audio for everything** (`src/core/audio.js`): siren wail, police push-bar
+  horn, indicator relay tick, thud, glass-and-metal crunch, metal rattle,
+  wanted stinger, cleared chime and fault warning beep — all synthesised.
+- **HUD**: a damage bar under the speed readout (fills red as the car breaks),
+  a next-signal dot (green / amber / red for the junction ahead), and a
+  wanted-star panel that slides in while the police are after you. The minimap
+  shows live signal dots on every junction and flashing police blips.
+- **Bilingual strings** for every new message and label (EN + AR).
+
+### Changed
+- `stepCar` applies damage from wall impulses and scales power / top speed by
+  `powerFactor`; `resetCar` repairs the car. The city grew to 795,366
+  vertices (still under the 800k budget) for the four-corner signal poles.
+
+### Tests
+- 85 unit tests (new: signal phases / stagger / never-conflicting axes,
+  `nextSignal`, red-amber-green rules and right-on-red, red-light crossing and
+  wrong-side detection, two minutes of traffic never running a red, signal
+  lamp mesh with one lit lens per head, damage stages / tints / power /
+  wrecking / repair, `stepCar` wall damage and damaged top speed, justice heat
+  and wanted levels, patrol routes staying on the road, chase dispatch and
+  unit cap, BUSTED when pinned, police strobe / blinker models and livery,
+  slow hits injuring and fast hits killing pedestrians with respawn, and the
+  new i18n keys) and 24 end-to-end checks (new: Q/E indicators, damage bar +
+  signal dot + wanted stars HUD, crashed car repaired by R, signal clock
+  running while the world renders).
+
 ## 2.4.0 — Fadi's taxi
 
 ### Changed

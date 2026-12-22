@@ -22,6 +22,14 @@
   #speed .big small { font-size: 14px; font-weight: 500; opacity: .8; }
   #speed .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
   #speed .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #7fd18a, var(--gold), #e0452e); transition: width .08s linear; }
+  #speed .sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+  #speed .dmg { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; display: block; }
+  #speed .dmg i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #f0d060, #e0452e); transition: width .15s linear; }
+  #speed .sig { font-size: 15px; line-height: 1; color: #7fe08a; text-shadow: 0 0 6px rgba(0,0,0,.6); }
+  #wanted { top: 132px; inset-inline-start: 14px; padding: 6px 12px; text-align: center; border-color: rgba(224,69,46,.65); display: none; }
+  #wanted .stars { font-size: 20px; letter-spacing: 2px; color: #ffd25a; text-shadow: 0 0 8px rgba(224,69,46,.7); }
+  #wanted .stars .off { color: rgba(255,255,255,.22); text-shadow: none; }
+  #wanted .lbl { color: #ff8a70; }
   #timer { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; min-width: 200px; }
   #timer .best { font-size: 12px; color: var(--gold); margin-top: 2px; font-variant-numeric: tabular-nums; }
   #cpanel { inset-inline-end: 14px; top: 14px; text-align: end; min-width: 150px; }
@@ -92,6 +100,15 @@
   <div class="big"><span id="kmh">0</span> <small>km/h</small></div>
   <div class="bar"><i id="speedbar"></i></div>
   <div class="lbl">Speed · السرعة</div>
+  <div class="sub">
+    <span class="dmg" id="dmgwrap" title="Damage"><i id="dmgbar"></i></span>
+    <span class="sig" id="sigdot" title="Next signal">●</span>
+  </div>
+</div>
+
+<div id="wanted" class="panel" style="display:none">
+  <div class="stars" id="stars">★★★★★</div>
+  <div class="lbl" id="wanted-lbl">WANTED</div>
 </div>
 
 <div id="timer" class="panel">
@@ -117,7 +134,8 @@
 <div id="hint" class="panel">
   <kbd>W A S D</kbd> <span data-i18n="hintDrive">drive</span> · <kbd>Space</kbd> <span data-i18n="hintHandbrake">handbrake</span> ·
   <kbd>C</kbd> <span data-i18n="hintCamera">camera</span> · <kbd>R</kbd> <span data-i18n="hintReset">reset</span> ·
-  <kbd>T</kbd> <span data-i18n="hintMode">mode</span> · <kbd>H</kbd> <span data-i18n="hintHorn">horn</span> · <kbd>Esc</kbd> <span data-i18n="hintMenu">menu</span>
+  <kbd>T</kbd> <span data-i18n="hintMode">mode</span> · <kbd>H</kbd> <span data-i18n="hintHorn">horn</span> ·
+  <kbd>Q</kbd>/<kbd>E</kbd> <span data-i18n="ctrlBlinker">indicators</span> · <kbd>Esc</kbd> <span data-i18n="hintMenu">menu</span>
 </div>
 
 <div id="mapbox" class="panel"><canvas id="map" width="170" height="170"></canvas></div>
@@ -150,6 +168,7 @@
       <div><span data-i18n="ctrlSteer">steer</span><kbd>A / D</kbd></div>
       <div><span data-i18n="ctrlHandbrake">handbrake (drift)</span><kbd>Space</kbd></div>
       <div><span data-i18n="ctrlHorn">horn</span><kbd>H</kbd></div>
+      <div><span data-i18n="ctrlBlinker">indicators (left / right)</span><kbd>Q / E</kbd></div>
       <div><span data-i18n="ctrlCamera">camera: chase / hood / orbit / bumper</span><kbd>C</kbd></div>
       <div><span data-i18n="ctrlReset">reset car to the nearest road</span><kbd>R</kbd></div>
       <div><span data-i18n="ctrlMode">time trial ⇄ free roam</span><kbd>T</kbd></div>

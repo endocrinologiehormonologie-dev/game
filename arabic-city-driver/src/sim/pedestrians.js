@@ -9,6 +9,7 @@
 // and dodge sideways when a car comes close.
 
 import { clamp, damp, wrapAngle } from '../core/math.js';
+import { DAMAGE } from './damage.js';
 
 export const PED = {
   sidewalkY: 0.14,      // top of the paving (matches city.js walkH)
@@ -22,6 +23,14 @@ export const PED = {
   alertRadius: 4.6,     // car proximity that triggers a dodge
   evadeMax: 0.20,       // max sideways dodge from the ring line
   kidChance: 0.12,
+  // ---- injuries: a car that actually touches a walker knocks them down
+  bodyRadius: 0.42,     // pedestrian body radius for car contact
+  hitSpeed: 2.6,        // car speed above which contact knocks the walker down
+  stumbleSpeed: 1.2,    // slower contact only stumbles (no damage)
+  downTime: 1.6,        // seconds lying on the ground before getting up (if alive)
+  injuredSpeedK: 0.45,  // walking speed multiplier while hurt
+  hurtLimit: 55,        // health below which a walker is "injured" (limping)
+  reviveTime: 14,       // a dead walker is replaced after this long (new pedestrian)
 };
 
 // ---------------------------------------------------------------- looks
@@ -200,6 +209,15 @@ export function createPedestrians(layout, seedRng, stepRng) {
           ox: 0, oz: 0, idle: 0, alert: 0, hurry: 0,
           mode: 'ring', cross: null, crossings: 0,
           look,
+          health: 100, hurt: 0,          // 0..100; hurt > 0 after a hit
+          down: 0,                       // seconds left lying on the ground
+          fall: 0,                       // 0 standing .. 1 lying flat (animated)
+          dead: false, deadTime: 0,
+          hitTimer: 0,                   // cooldown so one impact counts once
+          vx: 0, vz: 0,                  // knock-back velocity while airborne/down
+          downYaw: 0, downPitch: 0,      // lying pose
+          lastHitBy: null,
+          deaths: 0,
         };
         list.push(p);
       }
@@ -216,16 +234,110 @@ function placeOnRing(p, layout) {
   p.h = ringHeading(p.ring, p.s, p.dir);
 }
 
-/** Advance every pedestrian by dt. `car` may be null. */
-export function stepPedestrians(state, car, dt) {
-  if (!state || !state.list) return state;
+/**
+ * Advance every pedestrian by dt. `car` may be null; `opts.cars` may be an
+ * extra list of vehicles (traffic, police) that can hit walkers too.
+ * Returns events: [{type:'hit'|'injured'|'dead', x, z, ped, by, speed}]
+ * (`state.events` is always reset; the return value is the same array).
+ */
+export function stepPedestrians(state, car, dt, opts = {}) {
+  const events = [];
+  if (!state || !state.list) return events;
+  state.events = events;
   state.time += dt;
   const rng = state.rng;
   const list = state.list;
   const layout = state.layout;
+  const cars = [];
+  if (car) cars.push(car);
+  if (opts.cars) for (const c of opts.cars) if (c && !c.wrecked) cars.push(c);
+  const hitSpeed = PED.hitSpeed;
+  const touched = opts.hitBy ? null : car;   // only the player is credited with deaths/crime
 
   for (let i = 0; i < list.length; i++) {
     const p = list[i];
+
+    // ---- dying: fade out and respawn elsewhere on the same block
+    if (p.dead) {
+      p.deadTime += dt;
+      p.fall = Math.min(1, p.fall + dt * 5);
+      p.vx *= Math.max(0, 1 - 2.5 * dt); p.vz *= Math.max(0, 1 - 2.5 * dt);
+      p.x += p.vx * dt; p.z += p.vz * dt;
+      if (p.deadTime > PED.reviveTime) respawnPed(p, layout, rng);
+      continue;
+    }
+
+    // ---- knocked down: slide to a stop, then either get up (hurt) or die
+    if (p.down > 0) {
+      p.down -= dt;
+      p.fall = Math.min(1, p.fall + dt * 5.5);
+      p.vx *= Math.max(0, 1 - 3.2 * dt); p.vz *= Math.max(0, 1 - 3.2 * dt);
+      p.x += p.vx * dt; p.z += p.vz * dt;
+      p.y = Math.max(PED.roadY, damp(p.y, PED.roadY, 8, dt));
+      p.amp = damp(p.amp, 0, 10, dt);
+      p.speed = 0;
+      if (p.down <= 0) {
+        p.down = 0;
+        if (p.health <= 0) { p.dead = true; p.deadTime = 0; p.deaths++; events.push({ type: 'dead', x: p.x, z: p.z, ped: p, by: p.lastHitBy, speed: p.hitSpeed || 0 }); }
+      }
+      continue;
+    }
+    if (p.hitTimer > 0) p.hitTimer -= dt;
+    if (p.fall > 0) p.fall = Math.max(0, p.fall - dt * 3.2);   // getting back up
+
+    // ---- car contact: a hit knocks the walker down and costs health
+    if (cars.length && p.hitTimer <= 0) {
+      for (let k = 0; k < cars.length; k++) {
+        const c = cars[k];
+        const dx = p.x - c.x, dz = p.z - c.z;
+        const d2 = dx * dx + dz * dz;
+        // contact test: an oriented car footprint when the car has a heading
+        // (real vehicles), otherwise a plain body circle
+        let contact = false;
+        if (typeof c.h === 'number' && isFinite(c.h)) {
+          const fx = Math.sin(c.h), fz = -Math.cos(c.h);
+          const along = dx * fx + dz * fz;
+          const lat = -dx * fz + dz * fx;
+          const halfL = (c.halfLen === undefined ? 2.05 : c.halfLen) + PED.bodyRadius * 0.6;
+          const halfW = (c.halfWid === undefined ? 0.98 : c.halfWid) + PED.bodyRadius * 0.8;
+          contact = Math.abs(along) < halfL && Math.abs(lat) < halfW;
+        } else {
+          const reach = (c.radius || 1.15) + PED.bodyRadius;
+          contact = d2 < reach * reach;
+        }
+        if (!contact) continue;
+        const cs = Math.hypot(c.vx || 0, c.vz || 0) || Math.abs(c.speed || 0);
+        if (cs < PED.stumbleSpeed) break;
+        // knock the walker along the car's motion (plus a little radial push)
+        const l = Math.hypot(c.vx || 0, c.vz || 0) || 1;
+        const hh = typeof c.h === 'number' && isFinite(c.h) ? c.h : 0;
+        const vx = c.vx || Math.sin(hh) * cs, vz = c.vz || -Math.cos(hh) * cs;
+        const kx = (vx / l) * cs * 0.75 + (d2 > 0.01 ? dx / Math.sqrt(d2) * 1.4 * cs * 0.25 : 0);
+        const kz = (vz / l) * cs * 0.75 + (d2 > 0.01 ? dz / Math.sqrt(d2) * 1.4 * cs * 0.25 : 0);
+        p.hitTimer = 0.9;
+        p.lastHitBy = c;
+        p.hitSpeed = cs;
+        p.vx = kx; p.vz = kz;
+        const dmg = cs >= DAMAGE.pedKillSpeed ? 100 : Math.max(12, (cs - PED.stumbleSpeed) * DAMAGE.pedScale * 2.2);
+        p.health = Math.max(0, p.health - dmg);
+        p.hurt = Math.max(p.hurt, 1);
+        p.hurry = 0; p.alert = 0;
+        p.down = PED.downTime * (p.health <= 0 ? 0.55 : 1);
+        p.downYaw = Math.atan2(kx, -kz);
+        p.downPitch = 0;
+        p.fall = Math.max(p.fall, 0.02);
+        p.ox = 0; p.oz = 0; p.mode = 'ring'; p.cross = null;
+        events.push({ type: 'hit', x: p.x, z: p.z, ped: p, by: c, speed: cs });
+        if (p.health <= 0) {
+          // fatal on impact: dies shortly after landing (event fires when down ends)
+          p.down = Math.min(p.down, 0.55);
+        } else {
+          events.push({ type: 'injured', x: p.x, z: p.z, ped: p, by: c, speed: cs });
+        }
+        break;
+      }
+      if (p.down > 0) { p.amp = damp(p.amp, 0, 10, dt); continue; }
+    }
 
     // ---- car proximity: alert, dodge sideways, hurry
     if (car) {
@@ -282,6 +394,7 @@ export function stepPedestrians(state, car, dt) {
         const target = p.baseSpeed * (p.hurry > 0 ? 1.5 : 1);
         p.speed = damp(p.speed, target, 3.4, dt);
       }
+      if (p.hurt > 0) { p.speed = Math.min(p.speed, p.baseSpeed * PED.injuredSpeedK); }
       const ds = p.dir * p.speed * dt;
       const perim = p.ring.perim;
       let took = false;
@@ -321,8 +434,43 @@ export function stepPedestrians(state, car, dt) {
     p.amp = damp(p.amp, p.speed > 0.2 ? 1 : 0, 6, dt);
     const spread = Math.abs(Math.sin(p.phase)) * p.amp;
     p.bob = -0.86 * (1 - Math.cos(0.40 * spread)) * 0.8;
+    // hurt walkers slow to a limp and recover health slowly over time
+    if (p.hurt > 0) {
+      p.hurt = Math.max(0, p.hurt - 0.06 * dt);
+      if (p.health < 100 && p.hurt <= 0.02) p.health = Math.min(100, p.health + 1.2 * dt);
+    }
   }
-  return state;
+  void touched;
+  return events;
+}
+
+/** Replace a dead walker with a fresh one on the same block (same slot). */
+function respawnPed(p, layout, rng) {
+  p.dead = false; p.deadTime = 0; p.down = 0; p.hurt = 0; p.health = 100; p.fall = 0;
+  p.hitTimer = 0; p.vx = 0; p.vz = 0; p.ox = 0; p.oz = 0;
+  p.mode = 'ring'; p.cross = null;
+  p.inset = PED.insetMin + rng() * (PED.insetMax - PED.insetMin);
+  p.ring = makeRing(layout, p.bx, p.bz, p.inset);
+  p.links = buildPedLinks(layout, p.bx, p.bz, p.inset);
+  p.s = rng() * p.ring.perim;
+  p.dir = rng() < 0.5 ? 1 : -1;
+  const pt = ringPoint(p.ring, p.s);
+  p.x = pt.x; p.z = pt.z; p.y = PED.sidewalkY;
+  p.h = ringHeading(p.ring, p.s, p.dir);
+  p.look = makePedLook(rng);
+  p.baseSpeed = (p.look.kid ? 0.82 : 1) * (PED.walkMin + rng() * (PED.walkMax - PED.walkMin));
+  p.speed = p.baseSpeed;
+}
+
+/** Number of walkers currently dead / injured / down on the ground. */
+export function pedCasualties(state) {
+  let dead = 0, injured = 0, down = 0;
+  for (const p of state.list) {
+    if (p.dead) dead++;
+    else if (p.hurt > 0 || p.health < 100) injured++;
+    if (p.down > 0) down++;
+  }
+  return { dead, injured, down };
 }
 
 export { placeOnRing };

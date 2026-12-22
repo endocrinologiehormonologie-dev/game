@@ -16,14 +16,25 @@ import {
   createTrialState, startTrial, updateTrial, checkpointBearing, createLanternState, updateLanterns, wrongWay,
 } from './sim/timeTrial.js';
 import { createTraffic, stepTraffic } from './sim/traffic.js';
-import { createPedestrians, stepPedestrians } from './sim/pedestrians.js';
+import {
+  createSignals, stepSignals, signalAt, nextSignal, redLightCrossed, isWrongSide, SIGNAL,
+} from './sim/signals.js';
+import {
+  createPolice, stepPolice, reportCrime, clearWanted, spawnUnitNear, POLICE,
+} from './sim/police.js';
+import { DAMAGE, damageStage, damageTint, smokes, applyDamage, crashDamage, repair } from './sim/damage.js';
+import { createPedestrians, stepPedestrians, pedCasualties } from './sim/pedestrians.js';
+import { buildSignalLamps, SIG_VERT_CAP, SIG_VERTS_PER_LAMP } from './render/signal_mesh.js';
 import {
   buildPedTemplates, skinPeds, buildPedBlobs, PED_VERTS, PED_ACTIVE, PED_BLOB_VERTS,
 } from './render/ped_mesh.js';
 import { createCamera, snapCamera, updateCamera, cycleCamera, setCameraMode, CAMERA_MODES } from './sim/camera.js';
 import { createEnvironment, stepEnvironment, viewEnvironment } from './render/env.js';
 import { Renderer } from './render/renderer.js';
-import { buildGateModel, buildLanternModel, buildLampModel, buildBlobModel, Particles } from './render/models.js';
+import {
+  buildGateModel, buildLanternModel, buildLampModel, buildBlobModel, Particles,
+  buildPoliceStrobeModel, buildBlinkerModel,
+} from './render/models.js';
 import { buildCar, buildWheel } from './render/car_mesh.js';
 import { AudioEngine } from './core/audio.js';
 import { Minimap, Banner, applyStaticText, show, setText } from './ui/hud.js';
@@ -90,6 +101,21 @@ function boot() {
     const m = buildCar({ style: trafficStyles[i], color: trafficColors[i], taxi: i === 5 || i === 6, bakeWheels: true });
     renderer.uploadMesh('traffic' + i, m.vertices);
   }
+  // police interceptor (white/blue livery, light bar, push bar) + dynamic lamps
+  const policeM = buildCar({ style: 'sedan', color: [0.93, 0.94, 0.96], police: true, bakeWheels: true });
+  renderer.uploadMesh('police', policeM.vertices);
+  renderer.uploadMesh('strobe', buildPoliceStrobeModel().vertices);
+  renderer.uploadMesh('blinkL', buildBlinkerModel(-1).vertices);
+  renderer.uploadMesh('blinkR', buildBlinkerModel(1).vertices);
+  // traffic-signal lamp faces streamed every frame (one draw call for all signals near)
+  renderer.uploadMesh('signals', new Float32Array(12), null, true);
+  {
+    const gl = renderer.gl, m = renderer.vaos.signals;
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12 * 4, gl.DYNAMIC_DRAW);
+    m.cap = SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12 * 4;
+  }
+  const sigLampData = new Float32Array(SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12);
 
   // street lamps along the main avenues (dynamic batch as individual draws is
   // expensive — bake as static extra mesh uploaded at the end of the world)
@@ -111,7 +137,9 @@ function boot() {
   // ---- simulation state
   const worldForSim = { hash: world.hash, bound: 880, roadBounds };
   const car = createCarState(layout.spawn.x, layout.spawn.z, layout.spawn.h);
-  const traffic = createTraffic(world.lanes, rngFor('traffic', 7));
+  const signals = createSignals(layout.GRID);
+  const traffic = createTraffic(world.lanes, rngFor('traffic', 7), { layout, signals });
+  const police = createPolice(layout, worldForSim, rngFor('police', 3), { count: POLICE.startUnits, signals });
   // ---- pedestrians: 1-3 walkers per block, skinned on the CPU into one
   // dynamic vertex buffer (single draw call + single sun-shadow draw).
   const peds = createPedestrians(layout, rngFor('peds', 11), mulberry32(0x5eed));
@@ -183,6 +211,17 @@ function boot() {
     wrongWayTimer: 0,
     camTagTimer: 0,
     quality: settings.quality,
+    wanted: 0,             // current police wanted level 0..5
+    bustedTimer: 0,
+    sirenVol: 0,           // nearest chasing unit's volume 0..1
+    sirenHigh: false,
+    sirenPulseT: 0,
+    blinkerTickT: 0,
+    signalWarn: null,      // { i, j, color, t } highlighted on the minimap
+    redLightTimer: 0,
+    wrongSideTimer: 0,
+    damageWarnT: 0,
+    wrecksSeen: 0,
   };
 
   const input = {
@@ -243,6 +282,9 @@ function boot() {
     game.started = true;
     game.mode = freeRoam ? 'free' : 'trial';
     resetCar(car, layout.spawn.x, layout.spawn.z, layout.spawn.h);
+    clearWanted(police.justice);
+    police.units.forEach((u) => { u.mode = 'patrol'; u.siren = 0; });
+    game.wanted = 0;
     snapCamera(camera, car);
     if (game.mode === 'trial') {
       trial.best = bestLap;
@@ -292,10 +334,12 @@ function boot() {
   }
 
   function resetCarToRoad() {
+    const snapped = (car.damage || 0) > 0.02 || car.wrecked;
     const snap = snapToRoad(layout, car.x, car.z);
     resetCar(car, snap.x, snap.z, snap.h);
     snapCamera(camera, car);
-    banner.flash(tr(lang, 'msgReset'), 1100);
+    banner.flash(snapped ? tr(lang, 'msgRepaired') : tr(lang, 'msgReset'), 1200);
+    audio.uiBack();
   }
 
   $('btn-start').onclick = () => startGame(false);
@@ -449,6 +493,8 @@ function boot() {
     if (e.code === 'KeyT') toggleMode();
     if (e.code === 'KeyM') { settings.muted = !settings.muted; saveSettings(settings); audio.applySettings(settings); }
     if (e.code === 'KeyH') audio.horn();
+    if (e.code === 'KeyQ') { car.blinker = car.blinker === -1 ? 0 : -1; audio.blinkerTick(false); }
+    if (e.code === 'KeyE') { car.blinker = car.blinker === 1 ? 0 : 1; audio.blinkerTick(true); }
     if (e.code === 'KeyV') { settings.light = ({ noon: 'golden', golden: 'night', night: 'auto', auto: 'noon' })[settings.light] || 'golden'; saveSettings(settings); }
   });
   window.addEventListener('keyup', (e) => {
@@ -537,6 +583,25 @@ function boot() {
       setText('cnum', '—');
       arrowEl.style.transform = 'rotate(0deg)';
     }
+    // damage bar (0..100% broken) and next-signal dot
+    const dmgEl = $('dmgbar');
+    if (dmgEl) dmgEl.style.width = Math.min(100, Math.round(car.damage * 100)) + '%';
+    const sigEl = $('sigdot');
+    if (sigEl && game.signalWarn) {
+      const c = game.signalWarn.color;
+      sigEl.style.color = c === 'green' ? '#7fe08a' : c === 'yellow' ? '#ffc94a' : '#ff5a45';
+      sigEl.title = tr(lang, 'lblSignal') + ': ' + tr(lang, c === 'green' ? 'sigGreen' : c === 'yellow' ? 'sigYellow' : 'sigRed');
+    } else if (sigEl) { sigEl.style.color = 'rgba(255,255,255,.25)'; }
+    // wanted stars
+    const wEl = $('wanted');
+    if (wEl) {
+      const showW = game.wanted > 0;
+      wEl.style.display = showW ? 'block' : 'none';
+      if (showW) {
+        const st = $('stars');
+        if (st) st.innerHTML = '★'.repeat(game.wanted) + '<span class="off">' + '★'.repeat(Math.max(0, 5 - game.wanted)) + '</span>';
+      }
+    }
     const bestTxt = bestLap === null ? tr(lang, 'bestNone') : formatTime(bestLap);
     setText('best', tr(lang, 'lblBest') + ' ' + bestTxt + ' · ' + tr(lang, 'lblLap') + ' ' + trial.lapCount);
     setText('lfound', String(lanternState.found));
@@ -550,6 +615,7 @@ function boot() {
       mode: game.mode, checkpoints: trial.checkpoints, cpIndex: trial.cpIndex,
       lanterns: lanternState.spots.map((s) => ({ x: s.x, z: s.z, collected: lanternState.collected.has(s.id) })),
       traffic: traffic.cars, peds: peds.list, car,
+      police: police.units, signals, layout,
     });
   }
 
@@ -584,6 +650,16 @@ function boot() {
     }
   }
 
+  const sessionStats = { crashes: 0, wrecks: 0, damageDone: 0, pedHits: 0, pedInjured: 0, pedKilled: 0, redLights: 0, wrongSide: 0, busts: 0 };
+  let crimeCooldown = 0;
+  function reportCrimeIf(justiceState, kind, x, z) {
+    if (crimeCooldown > 0) return;
+    crimeCooldown = 0.45;
+    reportCrime(justiceState.justice, kind, x, z, game.time);
+    game.wanted = justiceState.justice.level;
+  }
+  window.__SCDStats = () => sessionStats;
+
   // ------------------------------------------------------------ main loop
   const tmpModel = mat4Identity();
   const tmpId = mat4Identity();
@@ -595,6 +671,7 @@ function boot() {
   const FIXED = 1 / 120;
 
   function consumeAndStep(dt) {
+    if (crimeCooldown > 0) crimeCooldown -= dt;
     // gather input
     const throttle = clamp((input.up ? 1 : 0) - (input.down ? 1 : 0) + input.throttleAxis + (input.touch.gas ? 1 : 0) - (input.touch.brake ? 1 : 0), -1, 1);
     const steer = clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.steerAxis + (input.touch.right ? 1 : 0) - (input.touch.left ? 1 : 0), -1, 1);
@@ -629,16 +706,143 @@ function boot() {
     const levs = updateLanterns(lanternState, car, dt);
     if (levs.length) onLanternEvents(levs);
 
-    // traffic
+    // ---- signals, traffic, police, pedestrians (the world keeps running)
+    stepSignals(signals, dt);
     const tevs = stepTraffic(traffic, car, dt);
     for (const e of tevs) {
       if (e.type === 'horn') { const d = Math.hypot(e.x - car.x, e.z - car.z); if (d < 120) audio.trafficHorn(clamp(1 - d / 120, 0.1, 1)); }
-      if (e.type === 'bump') audio.impact(6);
+      if (e.type === 'bump') {
+        const rel = e.rel || 0;
+        if (rel > 6) { audio.crunch(Math.min(1, rel / 16)); audio.metalRattle(Math.min(1, rel / 20)); }
+        else audio.impact(4 + rel);
+        if (rel > 3.2 && e.player > 0) {
+          reportCrimeIf(police, 'hitCar', car.x, car.z);
+          sessionStats.crashes++;
+          sessionStats.damageDone += e.player;
+        }
+      }
+      if (e.type === 'wreck') {
+        sessionStats.wrecks++;
+        banner.flash(tr(lang, 'msgWrecked'), 1400);
+        for (let k = 0; k < 14; k++) particles.spawn(e.x + (Math.random() - 0.5) * 2, 0.9 + Math.random() * 0.8, e.z + (Math.random() - 0.5) * 2,
+          (Math.random() - 0.5) * 4, 1.6 + Math.random() * 2.6, (Math.random() - 0.5) * 4, 1.1 + Math.random(), 0.8, k % 2 ? [0.22, 0.22, 0.24, 0.8] : [1.0, 0.55, 0.15, 0.85], 1.6);
+      }
     }
-    if (car.impact > 2.5) audio.impact(car.impact);
+    // player damage feedback: wall hits, engine smoke, breakdown
+    if (car.impact > 2.5) {
+      const rel = car.impact;
+      if (rel > 6) { audio.crunch(Math.min(1, rel / 16)); audio.metalRattle(Math.min(1, rel / 20)); }
+      else audio.impact(rel);
+      if (rel > 5) {
+        for (let k = 0; k < 8; k++) particles.spawn(car.x + (Math.random() - 0.5) * 1.6, 0.7 + Math.random(), car.z + (Math.random() - 0.5) * 1.6,
+          (Math.random() - 0.5) * 5, 1 + Math.random() * 2.5, (Math.random() - 0.5) * 5, 0.6 + Math.random() * 0.5, 0.35, [1, 0.82, 0.45, 0.9], 1.8);
+      }
+    }
+    if (car.wrecked && game.damageWarnT <= 0) {
+      game.damageWarnT = 3;
+      banner.flash(tr(lang, 'msgWreckedPlayer'), 1600);
+    }
+    if (game.damageWarnT > 0) game.damageWarnT -= dt;
 
-    // pedestrians
-    stepPedestrians(peds, car, dt);
+    // ---- police: chase, wanted level, busted
+    police.others = traffic.cars.concat([car]);
+    const pevs = stepPolice(police, car, dt);
+    for (const e of pevs) {
+      if (e.type === 'wanted') {
+        game.wanted = e.level;
+        if (e.level > 0) { audio.wanted(e.level); banner.flash(tr(lang, 'msgWanted') + ' ' + '★'.repeat(e.level), 1500); }
+        else { banner.flash(tr(lang, 'msgCleared'), 1300); audio.cleared(); }
+      } else if (e.type === 'busted') {
+        banner.flash(tr(lang, 'msgBusted'), 1800);
+        audio.policeHorn();
+        sessionStats.busts++;
+        game.bustedTimer = 2.4;
+      } else if (e.type === 'bump') {
+        const rel = e.rel || 0;
+        if (rel > 4) { audio.crunch(Math.min(1, rel / 14)); audio.metalRattle(0.5); }
+        else audio.thud(0.4);
+      }
+    }
+    game.wanted = police.justice.level;
+    if (game.bustedTimer > 0) {
+      game.bustedTimer -= dt;
+      // impound: the car is towed back to the nearest road, good as new
+      if (game.bustedTimer <= 0) { resetCarToRoad(); game.bustedTimer = 0; }
+    }
+    // the siren: distance-weighted two-tone wail from the closest chasing unit
+    let sirenVol = 0, sirenHigh = false;
+    for (const u of police.units) {
+      if (u.mode !== 'chase' || u.wrecked) continue;
+      const d = Math.hypot(u.x - car.x, u.z - car.z);
+      const v = clamp(1 - d / 150, 0, 1);
+      if (v > sirenVol) { sirenVol = v; sirenHigh = (Math.floor(game.time * 2.2) % 2) === 1; }
+    }
+    game.sirenVol = sirenVol; game.sirenHigh = sirenHigh;
+    if (sirenVol > 0.03) {
+      game.sirenPulseT -= dt;
+      if (game.sirenPulseT <= 0) { game.sirenPulseT = 0.42; audio.sirenPulse(sirenVol, sirenHigh); }
+    }
+
+    // ---- player's own traffic-rule checks: red lights + wrong side of the road
+    const sig = nextSignal(layout, signals, car.x, car.z, car.h, 64);
+    if (sig) {
+      if (game.lastStopLine && game.lastStopLine.i === sig.i && game.lastStopLine.j === sig.j) {
+        const crossed = redLightCrossed(sig, game.lastStopLine.along, car.speed);
+        if (crossed) {
+          reportCrimeIf(police, 'redLight', car.x, car.z);
+          banner.flash('⚠ ' + tr(lang, 'msgRedLight'), 1200);
+          audio.warnBeep();
+          sessionStats.redLights++;
+        }
+      }
+      game.lastStopLine = { i: sig.i, j: sig.j, along: sig.along, color: sig.color };
+      game.signalWarn = { i: sig.i, j: sig.j, color: sig.color, remaining: sig.remaining, dist: sig.along - sig.stopAt };
+    } else {
+      game.lastStopLine = null; game.signalWarn = null;
+    }
+    // wrong side of the road (against the flow) at speed
+    if (car.speed > 4 && isWrongSide(layout, car.x, car.z, car.h)) {
+      game.wrongSideTimer += dt;
+      if (game.wrongSideTimer > 1.4) {
+        banner.flash('⚠ ' + tr(lang, 'msgWrongSide'), 1000);
+        audio.warnBeep();
+        reportCrimeIf(police, 'wrongSide', car.x, car.z);
+        sessionStats.wrongSide++;
+        game.wrongSideTimer = -3.0;
+      }
+    } else if (game.wrongSideTimer > 0) {
+      game.wrongSideTimer = Math.max(0, game.wrongSideTimer - dt);
+    }
+
+    // ---- pedestrians: can be knocked down, injured or killed by any car
+    const pedEvs = stepPedestrians(peds, car, dt, { cars: traffic.cars.concat(police.units.map((u) => ({ x: u.x, z: u.z, h: u.h, vx: u.vx, vz: u.vz, speed: u.speed, radius: 1.6 }))) });
+    for (const e of pedEvs) {
+      if (e.type === 'hit') {
+        const byPlayer = e.by === car;
+        audio.thud(clamp(e.speed / 14, 0.3, 1));
+        if (byPlayer) {
+          for (let k = 0; k < 8; k++) particles.spawn(e.x, 0.5 + Math.random() * 0.4, e.z,
+            (Math.random() - 0.5) * 3, 1 + Math.random() * 2, (Math.random() - 0.5) * 3, 0.6 + Math.random() * 0.5, 0.28, [0.75, 0.08, 0.06, 0.8], 1.2);
+          sessionStats.pedHits++;
+          audio.metalRattle(0.3);
+          // hitting a walker knocks the car's nose and costs a little speed
+          car.vx *= 0.9; car.vz *= 0.9;
+        }
+      } else if (e.type === 'injured') {
+        if (e.by === car) {
+          reportCrimeIf(police, 'hitPedInjured', e.x, e.z);
+          banner.flash(tr(lang, 'msgPedInjured'), 1300);
+          sessionStats.pedInjured++;
+        } else { sessionStats.pedInjuredOther = (sessionStats.pedInjuredOther || 0) + 1; }
+      } else if (e.type === 'dead') {
+        if (e.by === car) {
+          reportCrimeIf(police, 'hitPedKilled', e.x, e.z);
+          banner.flash(tr(lang, 'msgPedKilled'), 1700);
+          audio.crunch(0.5);
+          sessionStats.pedKilled++;
+        } else { sessionStats.pedKilledOther = (sessionStats.pedKilledOther || 0) + 1; }
+      }
+    }
 
     // particles: dust off-road, tyre smoke on drift
     if (car.offroad && car.speed > 4 && Math.random() < 0.7) {
@@ -652,6 +856,40 @@ function boot() {
           (Math.random() - 0.5) * 1.5, 0.6 + Math.random() * 0.8, (Math.random() - 0.5) * 1.5, 0.7, 0.65, [0.9, 0.9, 0.9, 0.42], 1.4);
       }
     }
+    // damaged engines smoke; wrecks burn (dark smoke + flame)
+    const smokeFor = (sx, sz, dmg, wrecked, scale) => {
+      if (!smokes(dmg, wrecked)) return;
+      if (Math.random() > (wrecked ? 0.95 : 0.35)) return;
+      particles.spawn(sx + (Math.random() - 0.5) * 0.5, 1.0 + Math.random() * 0.3, sz + (Math.random() - 0.5) * 0.5,
+        (Math.random() - 0.5) * 1.2, 1.4 + Math.random() * 1.6, (Math.random() - 0.5) * 1.2,
+        1.0 + Math.random() * 0.8, (wrecked ? 0.9 : 0.55) * scale, wrecked ? [0.16, 0.15, 0.15, 0.8] : [0.42, 0.42, 0.44, 0.5], 2.2);
+      if (wrecked && Math.random() < 0.6) {
+        particles.spawn(sx + (Math.random() - 0.5) * 0.4, 1.15, sz + (Math.random() - 0.5) * 0.4,
+          (Math.random() - 0.5) * 0.8, 1.8 + Math.random() * 1.6, (Math.random() - 0.5) * 0.8,
+          0.45 + Math.random() * 0.3, 0.5, [1.0, 0.55, 0.12, 0.95], 1.6);
+      }
+    };
+    smokeFor(car.x, car.z, car.damage, car.wrecked, 1);
+    for (const c of traffic.cars) smokeFor(c.x, c.z, c.damage, c.wrecked, 1);
+    for (const u of police.units) smokeFor(u.x, u.z, u.damage, u.wrecked, 1);
+    // blue/red light spill on the ground for a nearby siren (cheap particles)
+    if (game.sirenVol > 0.2 && Math.random() < 0.6) {
+      for (const u of police.units) {
+        if (u.mode !== 'chase' || u.wrecked) continue;
+        const dd = Math.hypot(u.x - car.x, u.z - car.z);
+        if (dd > 46) continue;
+        const hi = (Math.floor(game.time * 2.6) % 2) === 0;
+        particles.spawn(u.x + (Math.random() - 0.5) * 1.6, 1.75, u.z + (Math.random() - 0.5) * 1.6,
+          (Math.random() - 0.5) * 1.2, 0.8 + Math.random(), (Math.random() - 0.5) * 1.2, 0.35, 0.7,
+          hi ? [1.0, 0.18, 0.12, 0.75] : [0.16, 0.38, 1.0, 0.75], 1.2);
+      }
+    }
+    // turn-signal relay tick (player)
+    if (car.blinker) {
+      game.blinkerTickT -= dt;
+      if (game.blinkerTickT <= 0) { game.blinkerTickT = 0.38; audio.blinkerTick(car.blinker > 0); }
+    } else game.blinkerTickT = 0;
+
     particles.step(dt);
   }
 
@@ -671,6 +909,9 @@ function boot() {
     for (const c of traffic.cars) {
       su.push({ name: 'traffic' + c.meshIdx, model: mat4FromYaw(new Float32Array(16), c.x, 0, c.z, c.h) });
     }
+    for (const u of police.units) {
+      su.push({ name: 'police', model: mat4FromYaw(new Float32Array(16), u.x, 0, u.z, u.h) });
+    }
     // pedestrians: pick the ones near the camera, skin them into one world-space
     // batch (identity model matrix) and cast sun shadows from the same vertices
     pedCam.eye[0] = camView.eye[0]; pedCam.eye[1] = camView.eye[1]; pedCam.eye[2] = camView.eye[2];
@@ -689,9 +930,21 @@ function boot() {
     });
     renderer.drawSky(renderer._env, game.time);
     renderer.drawWorld();
+    // traffic signal lamps (live red/amber/green faces, one dynamic draw call)
+    {
+      const nLamp = buildSignalLamps(sigLampData, layout, signals, camView.eye, 170);
+      if (nLamp > 0) {
+        renderer.updateMesh('signals', sigLampData.subarray(0, nLamp * 12));
+        renderer.drawMesh('signals', tmpId, {});
+      }
+    }
     // soft contact-shadow blobs under every vehicle (grounds them even at noon)
     for (const c of traffic.cars) {
       mat4FromYaw(tmpModel, c.x, 0.045, c.z, c.h);
+      renderer.drawMesh('blob', tmpModel, { blend: true });
+    }
+    for (const u of police.units) {
+      mat4FromYaw(tmpModel, u.x, 0.045, u.z, u.h);
       renderer.drawMesh('blob', tmpModel, { blend: true });
     }
     mat4FromYaw(tmpModel, car.x, 0.045, car.z, car.h);
@@ -722,7 +975,12 @@ function boot() {
     }
     // player car (body + wheels) — hidden in bumper view
     mat4FromYaw(tmpBase, car.x, 0, car.z, car.h);
-    if (camera.mode % 4 !== 3) renderer.drawMesh('player', tmpBase, {});
+    const playerTint = damageTint(car.damage);
+    if (camera.mode % 4 !== 3) renderer.drawMesh('player', tmpBase, car.damage > 0.02 ? { tint: playerTint } : {});
+    // turn indicators (player): amber lamps blinking on the active side
+    if (car.blinker !== 0 && (Math.floor(game.time * 2.6) % 2) === 0) {
+      renderer.drawMesh(car.blinker > 0 ? 'blinkR' : 'blinkL', tmpBase, {});
+    }
     for (const w of playerModel.wheels) {
       // part matrix = base * translate(wheel) * rotateX(spin) ; steering on front wheels
       const steer = w.z < 0 ? car.steer * CAR.steerMax : 0;
@@ -740,9 +998,18 @@ function boot() {
       renderer.drawMesh('wheel', tmpWheel, {});
     }
     // traffic
+    const blinkOn = (Math.floor(game.time * 2.6) % 2) === 0;
     for (const c of traffic.cars) {
       mat4FromYaw(tmpModel, c.x, 0, c.z, c.h);
-      renderer.drawMesh('traffic' + c.meshIdx, tmpModel, {});
+      renderer.drawMesh('traffic' + c.meshIdx, tmpModel, c.damage > 0.02 ? { tint: damageTint(c.damage) } : {});
+      if (c.blinker !== 0 && blinkOn) renderer.drawMesh(c.blinker > 0 ? 'blinkR' : 'blinkL', tmpModel, {});
+    }
+    // police patrols + flashing light bars while the siren is on
+    for (const u of police.units) {
+      mat4FromYaw(tmpModel, u.x, 0, u.z, u.h);
+      renderer.drawMesh('police', tmpModel, u.damage > 0.02 ? { tint: damageTint(u.damage) } : {});
+      if (u.mode === 'chase') renderer.drawMesh('strobe', tmpModel, {});
+      else if (u.blinker !== 0 && blinkOn) renderer.drawMesh('blinkR', tmpModel, {});
     }
     // pedestrians (already in world space)
     const pedN = pedDrawn;
@@ -812,5 +1079,9 @@ function boot() {
   audio.applySettings(settings);
 
   // expose for debugging / automated tests
-  window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, playerModel, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
+  window.__SCD = {
+    game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, playerModel, lanternState, input,
+    startGame, toggleMode, resetCarToRoad, snapToRoad,
+    signals, police, sessionStats, stepSignals, signalAt, nextSignal, reportCrime, clearWanted, spawnUnitNear, applyDamage, damageStage,
+  };
 }

@@ -29,6 +29,10 @@ void main() {
   gl_Position = uProj * uView * w;
 }`;
 
+// Dynamic lamp materials (13 / 14 / 15) — indicator blinkers, police light
+// bars, signal faces — are handled in the world shader below: they render as
+// pure self-lit colours instead of lit surfaces.
+
 export const WORLD_FS = `#version 300 es
 precision highp float;
 in vec3 vWorld;
@@ -177,6 +181,19 @@ void main() {
   float seed = 0.0;
   bool uvMat = mat > 4.5 && mat < 11.5;
   if (uvMat) { ao = clamp(vUV.x, 0.0, 1.5); seed = vUV.y; }
+
+  // ---------------- dynamic vehicle lamps: pure self-lit colour (vibrant, never fog-free at close range)
+  if (mat > 12.5) {
+    float pulse;
+    if (mat > 13.5 && mat < 14.5) pulse = 0.35 + 0.65 * step(0.5, fract(uTime * 2.6));
+    else if (mat > 14.5) pulse = 0.35 + 0.65 * step(0.5, fract(uTime * 2.6 + 0.5));
+    else pulse = 0.55 + 0.45 * step(0.5, fract(uTime * 1.35 + seed * 0.3));
+    vec3 lc = col * (mat > 13.5 ? 2.4 : 1.75) * pulse;
+    float dl = length(uCamPos - vWorld);
+    float fl = 1.0 - exp(-pow(dl * uFogDensity, 1.6));
+    frag = vec4(aces(mix(lc, uFogColor, clamp(fl, 0.0, 1.0)) * uExposure), uAlpha);
+    return;
+  }
 
   // ---------------- unlit / emissive
   if (uEmissive > 0.001) {

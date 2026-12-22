@@ -206,6 +206,72 @@ export class AudioEngine {
       o.start(t); o.stop(t + 0.36);
     }
   }
+  /** Two-tone police siren wail; `vol` 0..1 scales with distance. */
+  sirenPulse(vol = 0.5, high = false) {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    const f0 = high ? 990 : 760, f1 = high ? 760 : 990;
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.linearRampToValueAtTime(f1, t + 0.42);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.085 * Math.max(0.05, vol), t + 0.05);
+    g.gain.setValueAtTime(0.085 * Math.max(0.05, vol), t + 0.30);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.44);
+    const flt = ctx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = 1050; flt.Q.value = 2.2;
+    o.connect(flt); flt.connect(g); g.connect(this.gainGroups.sfx);
+    o.start(t); o.stop(t + 0.48);
+  }
+  /** Body impact: duller, heavier crunch (pedestrian / side swipe) than a wall hit. */
+  thud(strength = 0.5) {
+    const s = Math.min(1, Math.max(0.1, strength));
+    this._noiseBurst(0.14, 95 + s * 60, 0.6, 0.18 + s * 0.30);
+    this._blip(58, 0.20, 'sine', 0.26 * s + 0.08, 34);
+  }
+  /** Short glass-and-metal crunch for a car-to-car crash. */
+  crunch(strength = 0.5) {
+    const s = Math.min(1, Math.max(0.1, strength));
+    this._noiseBurst(0.10, 2600, 1.4, 0.10 + s * 0.22);
+    this._noiseBurst(0.22, 420 + s * 180, 0.7, 0.20 + s * 0.30);
+    this._blip(70, 0.20, 'triangle', 0.24 * s + 0.06, 38);
+  }
+  /** Twin-blast electric horn for the police push bar ("pull over"). */
+  policeHorn() {
+    if (!this.ready) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    for (const f of [618, 740]) {
+      const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(0.07, t + 0.02);
+      g.gain.setValueAtTime(0.07, t + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+      const flt = ctx.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.value = 1500;
+      o.connect(flt); flt.connect(g); g.connect(this.gainGroups.sfx);
+      o.start(t); o.stop(t + 0.32);
+    }
+  }
+  /** Indicator relay tick ("tic … toc") for turn-signal feedback. */
+  blinkerTick(high = false) {
+    this._blip(high ? 1250 : 900, 0.022, 'square', 0.035, high ? 880 : 640);
+  }
+  /** Wanted-level stinger (one low–high pair per star). */
+  wanted(level = 1) {
+    for (let i = 0; i < Math.min(3, level); i++) {
+      setTimeout(() => this._blip(330 + i * 70, 0.16, 'square', 0.07, 250), i * 150);
+    }
+  }
+  /** Positive chime when the police lose you / after being busted. */
+  cleared() {
+    this._blip(520, 0.14, 'sine', 0.12);
+    setTimeout(() => this._blip(780, 0.24, 'sine', 0.1), 110);
+  }
+  /** Low-fuel-like warning beep: fault light (damage / wrong way / red light). */
+  warnBeep() { this._blip(300, 0.09, 'square', 0.055, 270); }
+  /** Engine knock / metal rattle at heavy damage (called on impact over a threshold). */
+  metalRattle(strength = 0.4) {
+    this._noiseBurst(0.10, 3800, 2.0, 0.05 + 0.12 * Math.min(1, strength));
+  }
   setPaused(paused) {
     if (!this.ready) return;
     const t = this.ctx.currentTime;

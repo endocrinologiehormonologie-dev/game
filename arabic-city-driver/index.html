@@ -22,6 +22,14 @@
   #speed .big small { font-size: 14px; font-weight: 500; opacity: .8; }
   #speed .bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.12); margin-top: 6px; overflow: hidden; }
   #speed .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #7fd18a, var(--gold), #e0452e); transition: width .08s linear; }
+  #speed .sub { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
+  #speed .dmg { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.14); overflow: hidden; display: block; }
+  #speed .dmg i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #f0d060, #e0452e); transition: width .15s linear; }
+  #speed .sig { font-size: 15px; line-height: 1; color: #7fe08a; text-shadow: 0 0 6px rgba(0,0,0,.6); }
+  #wanted { top: 132px; inset-inline-start: 14px; padding: 6px 12px; text-align: center; border-color: rgba(224,69,46,.65); display: none; }
+  #wanted .stars { font-size: 20px; letter-spacing: 2px; color: #ffd25a; text-shadow: 0 0 8px rgba(224,69,46,.7); }
+  #wanted .stars .off { color: rgba(255,255,255,.22); text-shadow: none; }
+  #wanted .lbl { color: #ff8a70; }
   #timer { top: 14px; left: 50%; transform: translateX(-50%); text-align: center; min-width: 200px; }
   #timer .best { font-size: 12px; color: var(--gold); margin-top: 2px; font-variant-numeric: tabular-nums; }
   #cpanel { inset-inline-end: 14px; top: 14px; text-align: end; min-width: 150px; }
@@ -92,6 +100,15 @@
   <div class="big"><span id="kmh">0</span> <small>km/h</small></div>
   <div class="bar"><i id="speedbar"></i></div>
   <div class="lbl">Speed · السرعة</div>
+  <div class="sub">
+    <span class="dmg" id="dmgwrap" title="Damage"><i id="dmgbar"></i></span>
+    <span class="sig" id="sigdot" title="Next signal">●</span>
+  </div>
+</div>
+
+<div id="wanted" class="panel" style="display:none">
+  <div class="stars" id="stars">★★★★★</div>
+  <div class="lbl" id="wanted-lbl">WANTED</div>
 </div>
 
 <div id="timer" class="panel">
@@ -117,7 +134,8 @@
 <div id="hint" class="panel">
   <kbd>W A S D</kbd> <span data-i18n="hintDrive">drive</span> · <kbd>Space</kbd> <span data-i18n="hintHandbrake">handbrake</span> ·
   <kbd>C</kbd> <span data-i18n="hintCamera">camera</span> · <kbd>R</kbd> <span data-i18n="hintReset">reset</span> ·
-  <kbd>T</kbd> <span data-i18n="hintMode">mode</span> · <kbd>H</kbd> <span data-i18n="hintHorn">horn</span> · <kbd>Esc</kbd> <span data-i18n="hintMenu">menu</span>
+  <kbd>T</kbd> <span data-i18n="hintMode">mode</span> · <kbd>H</kbd> <span data-i18n="hintHorn">horn</span> ·
+  <kbd>Q</kbd>/<kbd>E</kbd> <span data-i18n="ctrlBlinker">indicators</span> · <kbd>Esc</kbd> <span data-i18n="hintMenu">menu</span>
 </div>
 
 <div id="mapbox" class="panel"><canvas id="map" width="170" height="170"></canvas></div>
@@ -150,6 +168,7 @@
       <div><span data-i18n="ctrlSteer">steer</span><kbd>A / D</kbd></div>
       <div><span data-i18n="ctrlHandbrake">handbrake (drift)</span><kbd>Space</kbd></div>
       <div><span data-i18n="ctrlHorn">horn</span><kbd>H</kbd></div>
+      <div><span data-i18n="ctrlBlinker">indicators (left / right)</span><kbd>Q / E</kbd></div>
       <div><span data-i18n="ctrlCamera">camera: chase / hood / orbit / bumper</span><kbd>C</kbd></div>
       <div><span data-i18n="ctrlReset">reset car to the nearest road</span><kbd>R</kbd></div>
       <div><span data-i18n="ctrlMode">time trial ⇄ free roam</span><kbd>T</kbd></div>
@@ -501,6 +520,22 @@
       msgLantern: "LANTERN FOUND",
       msgLanternAll: "ALL LANTERNS FOUND!",
       msgWrongWay: "WRONG WAY",
+      msgRedLight: "RED LIGHT!",
+      msgWrongSide: "WRONG SIDE OF THE ROAD",
+      msgWanted: "WANTED",
+      msgCleared: "WANTED CLEARED",
+      msgBusted: "BUSTED!",
+      msgWrecked: "VEHICLE WRECKED",
+      msgWreckedPlayer: "CAR WRECKED \u2014 press R to repair and reset",
+      msgRepaired: "CAR REPAIRED & RESET",
+      msgPedInjured: "PEDESTRIAN INJURED",
+      msgPedKilled: "PEDESTRIAN DOWN",
+      lblDamage: "DAMAGE",
+      lblWanted: "WANTED",
+      lblSignal: "SIGNAL",
+      sigRed: "RED",
+      sigYellow: "AMBER",
+      sigGreen: "GREEN",
       hintDrive: "drive",
       hintSteer: "steer",
       hintHandbrake: "handbrake",
@@ -518,6 +553,7 @@
       ctrlReset: "reset car to the nearest road",
       ctrlMode: "time trial \u21C4 free roam",
       ctrlHorn: "horn",
+      ctrlBlinker: "indicators (left / right)",
       ctrlMute: "mute sound",
       ctrlPause: "pause menu",
       ctrlPad: "Gamepad: stick steer \xB7 RT/LT throttle/brake \xB7 A handbrake \xB7 Y camera \xB7 Start pause",
@@ -589,6 +625,22 @@
       msgLantern: "\u0648\u062C\u062F\u062A \u0641\u0627\u0646\u0648\u0633\u0627\u064B",
       msgLanternAll: "\u062C\u0645\u0639\u062A \u0643\u0644 \u0627\u0644\u0641\u0648\u0627\u0646\u064A\u0633!",
       msgWrongWay: "\u0627\u062A\u062C\u0627\u0647 \u062E\u0627\u0637\u0626",
+      msgRedLight: "\u0642\u0637\u0639 \u0627\u0644\u0625\u0634\u0627\u0631\u0629 \u0627\u0644\u062D\u0645\u0631\u0627\u0621!",
+      msgWrongSide: "\u0627\u0644\u062C\u0647\u0629 \u0627\u0644\u062E\u0627\u0637\u0626\u0629 \u0645\u0646 \u0627\u0644\u0637\u0631\u064A\u0642",
+      msgWanted: "\u0645\u0637\u0644\u0648\u0628",
+      msgCleared: "\u0623\u064F\u0644\u063A\u064A \u0627\u0644\u0645\u0637\u0644\u0648\u0628",
+      msgBusted: "\u0623\u064F\u0644\u0642\u064A \u0627\u0644\u0642\u0628\u0636 \u0639\u0644\u064A\u0643!",
+      msgWrecked: "\u062A\u0644\u0641\u062A \u0627\u0644\u0633\u064A\u0627\u0631\u0629",
+      msgWreckedPlayer: "\u0627\u0644\u0633\u064A\u0627\u0631\u0629 \u0645\u062E\u0631\u0651\u0628\u0629 \u2014 \u0627\u0636\u063A\u0637 R \u0644\u0644\u0625\u0635\u0644\u0627\u062D",
+      msgRepaired: "\u0623\u064F\u0635\u0644\u062D\u062A \u0627\u0644\u0633\u064A\u0627\u0631\u0629 \u0648\u0623\u064F\u0639\u064A\u062F\u062A",
+      msgPedInjured: "\u0625\u0635\u0627\u0628\u0629 \u0623\u062D\u062F \u0627\u0644\u0645\u0627\u0631\u0629",
+      msgPedKilled: "\u0633\u0642\u0637 \u0623\u062D\u062F \u0627\u0644\u0645\u0627\u0631\u0629",
+      lblDamage: "\u0627\u0644\u062A\u0644\u0641",
+      lblWanted: "\u0627\u0644\u0645\u0637\u0644\u0648\u0628",
+      lblSignal: "\u0627\u0644\u0625\u0634\u0627\u0631\u0629",
+      sigRed: "\u0623\u062D\u0645\u0631",
+      sigYellow: "\u0623\u0635\u0641\u0631",
+      sigGreen: "\u0623\u062E\u0636\u0631",
       hintDrive: "\u062A\u0633\u0631\u064A\u0639",
       hintSteer: "\u062A\u0648\u062C\u064A\u0647",
       hintHandbrake: "\u0641\u0631\u0627\u0645\u0644 \u064A\u062F",
@@ -606,6 +658,7 @@
       ctrlReset: "\u0625\u0639\u0627\u062F\u0629 \u0627\u0644\u0633\u064A\u0627\u0631\u0629 \u0625\u0644\u0649 \u0623\u0642\u0631\u0628 \u0637\u0631\u064A\u0642",
       ctrlMode: "\u062D\u0644\u0642\u0629 \u0627\u0644\u0632\u0645\u0646 \u21C4 \u062C\u0648\u0644\u0629 \u062D\u0631\u0651\u0629",
       ctrlHorn: "\u0627\u0644\u0628\u0648\u0642",
+      ctrlBlinker: "\u0627\u0644\u063A\u0645\u0627\u0632\u0627\u062A (\u064A\u0633\u0627\u0631 / \u064A\u0645\u064A\u0646)",
       ctrlMute: "\u0643\u062A\u0645 \u0627\u0644\u0635\u0648\u062A",
       ctrlPause: "\u0642\u0627\u0626\u0645\u0629 \u0627\u0644\u0625\u064A\u0642\u0627\u0641",
       ctrlPad: "\u064A\u062F \u0627\u0644\u062A\u062D\u0643\u0645: \u0639\u0635\u0627 \u0644\u0644\u062A\u0648\u062C\u064A\u0647 \xB7 RT/LT \u062A\u0633\u0631\u064A\u0639/\u0641\u0631\u0627\u0645\u0644 \xB7 A \u0641\u0631\u0627\u0645\u0644 \u064A\u062F \xB7 Y \u0643\u0627\u0645\u064A\u0631\u0627 \xB7 Start \u0625\u064A\u0642\u0627\u0641",
@@ -877,6 +930,14 @@
       return out;
     }
   };
+  function nearestIntersection(L, x, z) {
+    const i = Math.round((x + L.HALF - L.ROAD / 2) / L.CELL);
+    const j = Math.round((z + L.HALF - L.ROAD / 2) / L.CELL);
+    const ci = Math.max(0, Math.min(L.GRID, i));
+    const cj = Math.max(0, Math.min(L.GRID, j));
+    const nx = L.streetC(ci), nz = L.streetC(cj);
+    return { i: ci, j: cj, x: nx, z: nz, d: Math.hypot(x - nx, z - nz) };
+  }
   function snapToRoad(L, x, z) {
     const { HALF } = L;
     const inside = Math.abs(x) <= HALF && Math.abs(z) <= HALF;
@@ -898,6 +959,69 @@
       return { x: L.streetC(bi), z: Math.max(-HALF, Math.min(HALF, z)), h: 0, road: "vertical", index: bi };
     }
     return { x: Math.max(-HALF, Math.min(HALF, x)), z: L.streetC(bj), h: Math.PI / 2, road: "horizontal", index: bj };
+  }
+  function findRoute(L, start, goal) {
+    const g = L.roads;
+    const open = /* @__PURE__ */ new Map();
+    const gScore = /* @__PURE__ */ new Map();
+    const fScore = /* @__PURE__ */ new Map();
+    const came = /* @__PURE__ */ new Map();
+    const key = (n) => n;
+    const h = (a, b) => {
+      const pa = g.nodes[a], pb = g.nodes[b];
+      return Math.abs(pa.x - pb.x) + Math.abs(pa.z - pb.z);
+    };
+    const neighbors = /* @__PURE__ */ new Map();
+    for (const e of g.edges) {
+      const ek = e.a < e.b ? e.a + ":" + e.b : e.b + ":" + e.a;
+      if (g.closed.has(ek)) continue;
+      let la = neighbors.get(e.a);
+      if (!la) {
+        la = [];
+        neighbors.set(e.a, la);
+      }
+      la.push([e.b, e.len]);
+      let lb = neighbors.get(e.b);
+      if (!lb) {
+        lb = [];
+        neighbors.set(e.b, lb);
+      }
+      lb.push([e.a, e.len]);
+    }
+    gScore.set(start, 0);
+    fScore.set(start, h(start, goal));
+    open.set(start, true);
+    while (open.size) {
+      let cur = -1, bestF = Infinity;
+      for (const n of open.keys()) {
+        const f = fScore.get(n) ?? Infinity;
+        if (f < bestF) {
+          bestF = f;
+          cur = n;
+        }
+      }
+      if (cur === goal) {
+        const path = [cur];
+        let p = cur;
+        while (came.has(p)) {
+          p = came.get(p);
+          path.push(p);
+        }
+        path.reverse();
+        return path.map((id) => g.nodes[id]);
+      }
+      open.delete(cur);
+      for (const [nb, len] of neighbors.get(cur) || []) {
+        const tentative = (gScore.get(cur) ?? Infinity) + len;
+        if (tentative < (gScore.get(nb) ?? Infinity)) {
+          came.set(nb, cur);
+          gScore.set(nb, tentative);
+          fScore.set(nb, tentative + h(nb, goal));
+          open.set(nb, true);
+        }
+      }
+    }
+    return null;
   }
 
   // src/render/mesh.js
@@ -1538,12 +1662,12 @@
   }
   function mosque(mb, rng, cx, cz, colliders) {
     const cream = PAL.cream, gold = PAL.gold, goldDark = PAL.goldDark;
-    const W = 44, H = 13, D = 44;
+    const W = 44, H = 13, D2 = 44;
     gquadAO(mb, cx - 35, cz - 35, cx + 35, cz + 35, 0.06, [0.88, 0.84, 0.76], MAT_PAVING, 1, 7);
-    abox(mb, cx, 0, cz, W + 6, 0.7, D + 6, PAL.walk, MAT_STONE, { seed: 71, ao: 0.85 });
-    abox(mb, cx, 0, cz, W, H, D, cream, MAT_STONE, { topCol: [0.9, 0.86, 0.76], ao: 0.8, aoTop: 1, seed: 72 });
-    abox(mb, cx, H, cz, W + 1, 0.9, D + 1, cream, MAT_STONE, { seed: 72 });
-    addBoxCollider(colliders, cx, cz, W / 2 + 0.3, D / 2 + 0.3, 0, H + 14);
+    abox(mb, cx, 0, cz, W + 6, 0.7, D2 + 6, PAL.walk, MAT_STONE, { seed: 71, ao: 0.85 });
+    abox(mb, cx, 0, cz, W, H, D2, cream, MAT_STONE, { topCol: [0.9, 0.86, 0.76], ao: 0.8, aoTop: 1, seed: 72 });
+    abox(mb, cx, H, cz, W + 1, 0.9, D2 + 1, cream, MAT_STONE, { seed: 72 });
+    addBoxCollider(colliders, cx, cz, W / 2 + 0.3, D2 / 2 + 0.3, 0, H + 14);
     mb.cyl(cx, H + 1.3, cz, 12.5, 12.5, H + 3.6, cream, 24, false);
     mb.dome(cx, H + 3.6, cz, 12.8, gold, 28, 12, 1.12);
     mb.cyl(cx, H + 3.6 + 14.2, cz, 0.22, 0.12, H + 3.6 + 19.5, goldDark, 6, false);
@@ -1552,7 +1676,7 @@
       mb.cyl(cx + ox, H + 1.3, cz + oz, 4.6, 4.6, H + 2.6, cream, 16, false);
       mb.dome(cx + ox, H + 2.6, cz + oz, 4.8, gold, 18, 8, 1.1);
     }
-    const pz = cz + D / 2;
+    const pz = cz + D2 / 2;
     abox(mb, cx, 0, pz + 1.2, 14, 15, 2.4, cream, MAT_STONE, { topCol: [0.86, 0.82, 0.72], seed: 73 });
     vquadAO(mb, cx, 5.2, pz + 2.44, 6.6, 9.2, "z", 1, [0.2, 0.13, 0.09], MAT_LIT);
     abox(mb, cx, 9.6, pz + 2.6, 8.4, 0.5, 0.3, [gold[0] * 0.92, gold[1] * 0.92, gold[2] * 0.92], MAT_METAL);
@@ -1562,8 +1686,8 @@
     }
     addBoxCollider(colliders, cx, pz + 1.2, 7.2, 1.5, 0, 15);
     for (let k = -2; k <= 2; k++) {
-      vquadAO(mb, cx + k * 8, 7.2, cz + D / 2 + 0.03, 2.2, 6.4, "z", 1, PAL.glassBlue, MAT_WINDOW);
-      vquadAO(mb, cx + k * 8, 7.2, cz - D / 2 - 0.03, 2.2, 6.4, "z", -1, PAL.glassBlue, MAT_WINDOW);
+      vquadAO(mb, cx + k * 8, 7.2, cz + D2 / 2 + 0.03, 2.2, 6.4, "z", 1, PAL.glassBlue, MAT_WINDOW);
+      vquadAO(mb, cx + k * 8, 7.2, cz - D2 / 2 - 0.03, 2.2, 6.4, "z", -1, PAL.glassBlue, MAT_WINDOW);
       vquadAO(mb, cx + W / 2 + 0.03, 7.2, cz + k * 8, 2.2, 6.4, "x", 1, PAL.glassBlue, MAT_WINDOW);
       vquadAO(mb, cx - W / 2 - 0.03, 7.2, cz + k * 8, 2.2, 6.4, "x", -1, PAL.glassBlue, MAT_WINDOW);
     }
@@ -1607,7 +1731,7 @@
       const px = cx + Math.cos(a) * 27, pz2 = cz + Math.sin(a) * 27;
       palm(mb, px, pz2, 6.5 + rng() * 1.5, [Math.cos(a) * 0.12, Math.sin(a) * 0.12], rng, PAL.trunk, PAL.leaf, colliders);
     }
-    return { x: cx, z: cz, w: W, d: D };
+    return { x: cx, z: cz, w: W, d: D2 };
   }
   function palm(mb, x, z, height, lean, rng, trunkCol, leafCol, colliders) {
     const segs = 3;
@@ -2019,25 +2143,17 @@
     abox(mb, x + dirX * 2.55, 6.42, z + dirZ * 2.55, 0.7, 0.14, 0.7, pole, MAT_METAL);
     mb.quadAO([x + dirX * 2.55 - 0.26, 6.33, z + dirZ * 2.55 + 0.26], [x + dirX * 2.55 + 0.26, 6.33, z + dirZ * 2.55 + 0.26], [x + dirX * 2.55 + 0.26, 6.33, z + dirZ * 2.55 - 0.26], [x + dirX * 2.55 - 0.26, 6.33, z + dirZ * 2.55 - 0.26], head, MAT_EMISSIVE);
   }
+  var SIGNAL_POLE_D = 1.2;
   function trafficSignals(mb, L, colliders) {
     const { GRID, ROAD } = L;
-    const W = ROAD / 2;
+    const D2 = ROAD / 2 + SIGNAL_POLE_D;
     for (let i = 0; i <= GRID; i++) for (let j = 0; j <= GRID; j++) {
-      if ((i + j) % 2 !== 0) continue;
       const cx = L.streetC(i), cz = L.streetC(j);
-      for (const [sx, sz] of [[1, 1], [-1, -1]]) {
-        const px = cx + sx * (W + 1.2), pz = cz + sz * (W + 1.2);
-        cylObj(mb, px, 0, pz, 0.09, 0.075, 4.6, PAL.metalDark, MAT_METAL, 5, 3);
-        abox(mb, px, 3.4, pz, 0.42, 1.24, 0.42, [0.12, 0.13, 0.14], MAT_METAL);
-        const lx = px + sx * 0.23, lz = pz + sz * 0.23;
-        const lens = (y, col, emissive) => {
-          if (emissive) abox(mb, lx, y, lz, 0.18, 0.22, 0.18, col, MAT_EMISSIVE);
-          else abox(mb, lx, y, lz, 0.18, 0.22, 0.18, col, MAT_METAL);
-        };
-        lens(4.36, [1, 0.16, 0.1], true);
-        lens(4.02, [0.15, 0.12, 0.05], false);
-        lens(3.68, [0.1, 0.5, 0.22], true);
-        addBoxCollider(colliders, px, pz, 0.2, 0.2, 0, 4.6);
+      for (const [sx, sz] of [[1, -1], [-1, 1], [1, 1], [-1, -1]]) {
+        const px = cx + sx * D2, pz = cz + sz * D2;
+        cylObj(mb, px, 0, pz, 0.085, 0.075, 4.72, PAL.metalDark, MAT_METAL, 4, 5);
+        abox(mb, px, 3.4, pz, 0.44, 1.3, 0.44, [0.1, 0.11, 0.125], MAT_METAL);
+        addBoxCollider(colliders, px, pz, 0.2, 0.2, 0, 4.8);
       }
     }
   }
@@ -2130,6 +2246,80 @@
     };
   }
 
+  // src/sim/damage.js
+  var DAMAGE = {
+    maxHealth: 100,
+    minImpact: 3.2,
+    // impulses below this do nothing (m/s)
+    wallScale: 1.5,
+    // damage units per (m/s) of wall impact above minImpact
+    carScale: 1.8,
+    // damage units per (m/s) of closing speed car ↔ car
+    pedScale: 4,
+    // damage units per (m/s) above 3.5 when hitting a walker
+    pedMinImpact: 2.2,
+    // below this a pedestrian only stumbles
+    pedKillSpeed: 11,
+    // a single hit at/above this speed is fatal
+    stage1: 0.15,
+    stage2: 0.4,
+    stage3: 0.7,
+    repairRate: 0
+    // no auto repair
+  };
+  function initDamage(entity) {
+    entity.health = DAMAGE.maxHealth;
+    entity.damage = 0;
+    entity.wrecked = false;
+    entity.lastCrash = 0;
+    return entity;
+  }
+  function repair(entity) {
+    entity.health = DAMAGE.maxHealth;
+    entity.damage = 0;
+    entity.wrecked = false;
+    return entity;
+  }
+  function applyDamage(entity, amount) {
+    if (!entity || !(amount > 0)) return 0;
+    if (entity.health === void 0) initDamage(entity);
+    if (entity.wrecked) return 0;
+    const before = entity.health;
+    entity.health = clamp(entity.health - amount, 0, DAMAGE.maxHealth);
+    entity.damage = 1 - entity.health / DAMAGE.maxHealth;
+    if (entity.health <= 0) {
+      entity.health = 0;
+      entity.damage = 1;
+      entity.wrecked = true;
+    }
+    return before - entity.health;
+  }
+  function impactDamage(impulse, scale = DAMAGE.wallScale, minImpact = DAMAGE.minImpact) {
+    return Math.max(0, impulse - minImpact) * scale;
+  }
+  function crashDamage(rel) {
+    return impactDamage(rel, DAMAGE.carScale);
+  }
+  function damageStage(damage) {
+    if (!(damage > 0)) return 0;
+    if (damage >= 1) return 4;
+    if (damage >= DAMAGE.stage3) return 3;
+    if (damage >= DAMAGE.stage2) return 2;
+    if (damage >= DAMAGE.stage1) return 1;
+    return 0;
+  }
+  function powerFactor(damage, wrecked) {
+    if (wrecked) return 0;
+    return clamp(1 - 0.5 * clamp(damage, 0, 1), 0.4, 1);
+  }
+  function damageTint(damage) {
+    const d = clamp(damage || 0, 0, 1);
+    return [1 - 0.52 * d, 1 - 0.5 * d, 1 - 0.46 * d];
+  }
+  function smokes(damage, wrecked) {
+    return !!wrecked || (damage || 0) >= DAMAGE.stage2;
+  }
+
   // src/sim/car.js
   var CAR = {
     length: 4.3,
@@ -2162,7 +2352,7 @@
     wheelRadius: 0.36
   };
   function createCarState(x = 0, z = 0, h = 0) {
-    return {
+    const car = {
       x,
       z,
       h,
@@ -2184,33 +2374,45 @@
       throttle: 0,
       brake: 0,
       yawRate: 0,
-      speed: 0
+      speed: 0,
+      health: 100,
+      damage: 0,
+      wrecked: false,
+      blinker: 0,
+      // 0 none, -1 left indicator, +1 right indicator
+      crash: 0
+      // damage applied this tick (for sfx / hud)
     };
+    initDamage(car);
+    return car;
   }
   function stepCar(car, input, world2, dt) {
     const throttle = clamp(input.throttle || 0, -1, 1);
     const steerIn = clamp(input.steer || 0, -1, 1);
     const hb = !!input.handbrake;
+    if (car.health === void 0) initDamage(car);
+    const power = powerFactor(car.damage, car.wrecked);
     const fwd = headingVec(car.h);
     const right = rightVec(car.h);
     let vF = car.vx * fwd.x + car.vz * fwd.z;
     let vR = car.vx * right.x + car.vz * right.z;
     const MAX = CAR.maxSpeed;
-    if (throttle > 0.01) {
+    if (throttle > 0.01 && power > 0) {
       if (vF < -0.5) vF += CAR.brakeForce * throttle * dt;
       else {
-        const falloff = 1 - clamp(vF / MAX, 0, 1) * 0.82;
-        vF += CAR.accel * throttle * falloff * dt;
+        const falloff = 1 - clamp(vF / (MAX * power), 0, 1) * 0.82;
+        vF += CAR.accel * throttle * falloff * power * dt;
       }
-    } else if (throttle < -0.01) {
-      if (vF > 0.5) vF += CAR.brakeForce * throttle * dt;
-      else if (vF > CAR.maxReverse) vF += CAR.reverseAccel * throttle * dt;
+    } else if (throttle < -0.01 && !car.wrecked) {
+      if (vF > 0.5) vF += CAR.brakeForce * throttle * dt * (0.6 + 0.4 * power);
+      else if (vF > CAR.maxReverse) vF += CAR.reverseAccel * throttle * dt * power;
     }
     const speedAbs = Math.abs(vF);
     const dragAcc = CAR.drag * 4e-3 * vF * speedAbs + Math.sign(vF) * (throttle === 0 ? CAR.rollResist : 0.25);
     vF -= dragAcc * dt;
     if (throttle === 0 && Math.abs(vF) < 0.25) vF = 0;
-    if (vF > CAR.maxSpeed) vF = CAR.maxSpeed;
+    const maxNow = CAR.maxSpeed * Math.max(0.38, power);
+    if (vF > maxNow) vF = maxNow;
     if (vF < CAR.maxReverse) vF = CAR.maxReverse;
     if (hb) vF *= Math.max(0, 1 - CAR.gripHandbrakeLong * dt);
     const steerTarget = steerIn;
@@ -2302,7 +2504,12 @@
     car.throttle = throttle;
     car.brake = throttle < 0 && car.vF > 0.5 ? 1 : 0;
     car.offroad = world2 && world2.roadBounds ? isOffroad(car.x, car.z, world2.roadBounds) : false;
-    return { collided: impact > 0.5, impact };
+    car.crash = 0;
+    if (impact > 0.5) {
+      const dmg = impactDamage(impact);
+      if (dmg > 0) car.crash = applyDamage(car, dmg);
+    }
+    return { collided: impact > 0.5, impact, crash: car.crash };
   }
   function isOffroad(x, z, roadBounds2) {
     const { half, near, grid, streetC, roadHalf } = roadBounds2;
@@ -2333,6 +2540,9 @@
     car.impact = 0;
     car.yawRate = 0;
     car.speed = 0;
+    car.blinker = 0;
+    car.crash = 0;
+    repair(car);
     return car;
   }
 
@@ -2448,8 +2658,217 @@
     return dot2 < -0.55;
   }
 
+  // src/sim/signals.js
+  var SIGNAL = {
+    green: 15,
+    // seconds of green per axis
+    yellow: 3,
+    // seconds of amber
+    allRed: 1.4,
+    // clearance interval (all red)
+    offset: 4.2,
+    // stagger per grid step (i+j)
+    stopMargin: 1.2,
+    // stop line sits this far before the box edge
+    boxHalf: 9.2,
+    // half-size of the junction box (road half + margin)
+    wrongSide: 2.6,
+    // centre-line offset beyond which a car is on the wrong side
+    rightOnRed: true,
+    // right turn allowed on red after a full stop
+    brakeDecel: 4.2,
+    // comfortable deceleration used to time the stop (m/s²)
+    yellowZone: 5.5
+    // can still stop comfortably when further than this + 0.35·v
+  };
+  function cyclePeriod() {
+    return (SIGNAL.green + SIGNAL.yellow + SIGNAL.allRed) * 2;
+  }
+  function signalAt(i, j, t2) {
+    const P = cyclePeriod();
+    const G = SIGNAL.green, Y = SIGNAL.yellow, R = SIGNAL.allRed;
+    let c = (t2 + (i + j) * SIGNAL.offset) % P;
+    if (c < 0) c += P;
+    if (c < G) return { ns: "green", ew: "red", remaining: G - c, phase: "ns" };
+    c -= G;
+    if (c < Y) return { ns: "yellow", ew: "red", remaining: Y - c, phase: "ns" };
+    c -= Y;
+    if (c < R) return { ns: "red", ew: "red", remaining: R - c, phase: "clear" };
+    c -= R;
+    if (c < G) return { ns: "red", ew: "green", remaining: G - c, phase: "ew" };
+    c -= G;
+    if (c < Y) return { ns: "red", ew: "yellow", remaining: Y - c, phase: "ew" };
+    c -= Y;
+    return { ns: "red", ew: "red", remaining: Math.max(1e-3, R - c), phase: "clear" };
+  }
+  function createSignals(grid = 9) {
+    return { grid, t: 0, period: cyclePeriod() };
+  }
+  function stepSignals(signals, dt) {
+    signals.t += dt;
+    if (signals.t > 1e7) signals.t %= signals.period;
+    return signals;
+  }
+  function axisOfHeading(h, f) {
+    const v = f || headingVec(h);
+    return Math.abs(v.z) >= Math.abs(v.x) ? "ns" : "ew";
+  }
+  function nextSignal(L, signals, x, z, h, look = 70) {
+    const f = headingVec(h);
+    const axis = axisOfHeading(h, f);
+    const W = L.ROAD / 2;
+    if (axis === "ns") {
+      let bi = 0, bv = Infinity;
+      for (let i = 0; i <= L.GRID; i++) {
+        const d = Math.abs(x - L.streetC(i));
+        if (d < bv) {
+          bv = d;
+          bi = i;
+        }
+      }
+      if (bv > W + 0.5) return null;
+      const cx = L.streetC(bi);
+      const dir2 = f.z >= 0 ? 1 : -1;
+      let jj = -1, best2 = Infinity;
+      for (let j = 0; j <= L.GRID; j++) {
+        const d = (L.streetC(j) - z) * dir2;
+        if (d > -SIGNAL.boxHalf && d <= look && d < best2) {
+          best2 = d;
+          jj = j;
+        }
+      }
+      if (jj < 0) return null;
+      return signalStop(L, signals, bi, jj, axis, cx, L.streetC(jj), f, x, z);
+    }
+    let bj = 0, bh = Infinity;
+    for (let j = 0; j <= L.GRID; j++) {
+      const d = Math.abs(z - L.streetC(j));
+      if (d < bh) {
+        bh = d;
+        bj = j;
+      }
+    }
+    if (bh > W + 0.5) return null;
+    const cz = L.streetC(bj);
+    const dir = f.x >= 0 ? 1 : -1;
+    let ii = -1, best = Infinity;
+    for (let i = 0; i <= L.GRID; i++) {
+      const d = (L.streetC(i) - x) * dir;
+      if (d > -SIGNAL.boxHalf && d <= look && d < best) {
+        best = d;
+        ii = i;
+      }
+    }
+    if (ii < 0) return null;
+    return signalStop(L, signals, ii, bj, axis, L.streetC(ii), cz, f, x, z);
+  }
+  function signalStop(L, signals, i, j, axis, cx, cz, f, x, z) {
+    const dx = cx - x, dz = cz - z;
+    const along = dx * f.x + dz * f.z;
+    const rx = -f.z, rz = f.x;
+    const lateral = dx * rx + dz * rz;
+    const st = signalAt(i, j, signals.t);
+    return {
+      i,
+      j,
+      cx,
+      cz,
+      axis,
+      along,
+      lateral,
+      side: -lateral,
+      // right-hand traffic → negative lateral
+      color: axis === "ns" ? st.ns : st.ew,
+      remaining: st.remaining,
+      state: st,
+      stopAt: L.ROAD / 2 + SIGNAL.stopMargin,
+      inBox: Math.abs(along) < SIGNAL.boxHalf && Math.abs(lateral) < SIGNAL.boxHalf
+    };
+  }
+  function isWrongSide(L, x, z, h) {
+    const f = headingVec(h);
+    const axis = axisOfHeading(h, f);
+    let c = 0, best = Infinity;
+    if (axis === "ns") {
+      for (let i = 0; i <= L.GRID; i++) {
+        const d = Math.abs(x - L.streetC(i));
+        if (d < best) {
+          best = d;
+          c = L.streetC(i);
+        }
+      }
+    } else {
+      for (let j = 0; j <= L.GRID; j++) {
+        const d = Math.abs(z - L.streetC(j));
+        if (d < best) {
+          best = d;
+          c = L.streetC(j);
+        }
+      }
+    }
+    if (best > L.ROAD / 2 + 0.5) return false;
+    const rx = -f.z, rz = f.x;
+    const off = axis === "ns" ? (x - c) * rx : (z - c) * rz;
+    return off < -SIGNAL.wrongSide;
+  }
+  function canEnterJunction(L, signals, car, others = []) {
+    const s = nextSignal(L, signals, car.x, car.z, car.h, 70);
+    if (!s) return { go: true, reason: "go" };
+    if (s.along < s.stopAt) return { go: true, reason: "box" };
+    const dist3 = s.along - s.stopAt;
+    const v = Math.abs(car.speed || 0);
+    if (s.color === "red") {
+      const stopped = v < 0.6 && dist3 < 6;
+      const rightTurn = car.blinker === 1;
+      if (SIGNAL.rightOnRed && stopped && rightTurn) return { go: true, reason: "rightOnRed" };
+      return { go: false, reason: "red" };
+    }
+    if (s.color === "yellow") {
+      const canStop = dist3 > SIGNAL.yellowZone + v * 0.35;
+      return canStop ? { go: false, reason: "yellow" } : { go: true, reason: "yellowGo" };
+    }
+    if (s.along < SIGNAL.boxHalf + 16) {
+      for (const o of others) {
+        if (!o || o === car) continue;
+        if (Math.abs(o.x - s.cx) > 26 || Math.abs(o.z - s.cz) > 26) continue;
+        const os = nextSignal(L, signals, o.x, o.z, o.h, 40);
+        if (!os || os.i !== s.i || os.j !== s.j || os.axis === s.axis) continue;
+        if (os.along < SIGNAL.boxHalf + 2 && os.along > -SIGNAL.boxHalf && s.along < SIGNAL.boxHalf + 5) {
+          return { go: false, reason: "yield" };
+        }
+        const f = headingVec(car.h);
+        const rX = -f.z, rZ = f.x;
+        const ox = o.x - car.x, oz = o.z - car.z;
+        if (ox * rX + oz * rZ > 0) {
+          const myDist = Math.max(0, dist3), oDist = Math.max(0, os.along - os.stopAt);
+          if (oDist < 16 && myDist < 16 && oDist < myDist + 0.5) return { go: false, reason: "yield" };
+        }
+      }
+    }
+    return { go: true, reason: "green" };
+  }
+  function approachSpeed(L, signals, car, baseSpeed) {
+    const s = nextSignal(L, signals, car.x, car.z, car.h, 58);
+    if (!s) return baseSpeed;
+    const dist3 = s.along - s.stopAt;
+    if (dist3 <= 0.2 || dist3 > 46) return baseSpeed;
+    const v = Math.abs(car.speed || 0);
+    let mustStop = false;
+    if (s.color === "red") mustStop = !(SIGNAL.rightOnRed && car.blinker === 1 && v < 4);
+    else if (s.color === "yellow") mustStop = dist3 > SIGNAL.yellowZone + v * 0.35;
+    if (!mustStop) return baseSpeed;
+    const stop = Math.sqrt(2 * SIGNAL.brakeDecel * Math.max(0, dist3 - 1.6));
+    return clamp(stop, 0, baseSpeed);
+  }
+  function redLightCrossed(sig, prevAlong, speed) {
+    if (!sig || prevAlong === void 0 || prevAlong === null) return null;
+    const crossed = prevAlong >= sig.stopAt && sig.along < sig.stopAt;
+    if (!crossed || sig.color !== "red" || (speed || 0) < 1.2) return null;
+    return sig;
+  }
+
   // src/sim/traffic.js
-  function createTraffic(lanes, seedRng) {
+  function createTraffic(lanes, seedRng, opts = {}) {
     const cars = [];
     let meshIdx = 0;
     const PALETTES = [
@@ -2472,10 +2891,10 @@
         segs.push({ a, b, len, cum: total });
         total += len;
       }
-      const count = li === 0 ? 12 : li === 1 ? 7 : li === 2 ? 8 : 10;
+      const count = li === 0 ? 12 : li === 1 ? 7 : li === 2 ? 8 : li === 3 ? 10 : lane.count || 6;
       for (let k = 0; k < count; k++) {
         const s = k / count * total + (seedRng() - 0.5) * 18;
-        cars.push({
+        const car = {
           lane: li,
           segs,
           total,
@@ -2490,11 +2909,31 @@
           color: PALETTES[meshIdx % PALETTES.length],
           meshIdx: meshIdx++ % 8,
           horn: 0,
-          stopped: 0
-        });
+          stopped: 0,
+          blinker: 0,
+          // 0 none, +1 right indicator (all loop corners are right turns)
+          signal: null,
+          // last signal state seen (colour + remaining)
+          segIdx: 0,
+          toCorner: total,
+          health: DAMAGE.maxHealth,
+          damage: 0,
+          wrecked: false,
+          crash: 0
+        };
+        initDamage(car);
+        cars.push(car);
       }
     });
-    const state = { cars, meshes: 8 };
+    const state = {
+      cars,
+      meshes: 8,
+      layout: opts.layout || null,
+      // world layout (streets) — enables traffic lights
+      signals: opts.signals || null,
+      // signal clock — enables traffic lights
+      wrecks: 0
+    };
     for (const c of cars) placeOnLane(c);
     return state;
   }
@@ -2504,12 +2943,14 @@
     for (let i = 0; i < c.segs.length; i++) {
       if (s >= c.segs[i].cum && s < c.segs[i].cum + c.segs[i].len) {
         seg = c.segs[i];
+        c.segIdx = i;
         break;
       }
     }
     const t2 = seg.len > 0 ? (s - seg.cum) / seg.len : 0;
     c.x = seg.a[0] + (seg.b[0] - seg.a[0]) * t2;
     c.z = seg.a[1] + (seg.b[1] - seg.a[1]) * t2;
+    c.toCorner = seg.len * (1 - t2);
     const dx = seg.b[0] - seg.a[0], dz = seg.b[1] - seg.a[1];
     c.h = Math.atan2(dx, -dz);
     return c;
@@ -2517,8 +2958,16 @@
   function stepTraffic(state, playerCar, dt) {
     const events = [];
     const cars = state.cars;
+    const L = state.layout, signals = state.signals;
     for (let i = 0; i < cars.length; i++) {
       const c = cars[i];
+      if (c.wrecked) {
+        c.speed = 0;
+        c.vx = 0;
+        c.vz = 0;
+        c.blinker = Math.floor(state.t || 0) % 2 ? 1 : -1;
+        continue;
+      }
       const fwd = headingVec(c.h);
       let target = c.targetSpeed;
       const checkObstacle = (ox, oz, radius) => {
@@ -2531,7 +2980,9 @@
         return false;
       };
       let blocked = false;
-      if (playerCar && checkObstacle(playerCar.x, playerCar.z, 2.2)) blocked = true;
+      if (playerCar) {
+        if (checkObstacle(playerCar.x, playerCar.z, 2.2)) blocked = true;
+      }
       if (!blocked) {
         for (let j = 0; j < cars.length; j++) {
           if (j === i) continue;
@@ -2545,11 +2996,36 @@
           }
         }
       }
-      if (blocked) {
+      let sig = null, sigHold = false;
+      if (L && signals) {
+        sig = nextSignal(L, signals, c.x, c.z, c.h, 64);
+        if (sig) {
+          c.signal = { i: sig.i, j: sig.j, color: sig.color, remaining: sig.remaining };
+          c.blinker = c.toCorner < 26 ? 1 : 0;
+          const dist3 = sig.along - sig.stopAt;
+          if (dist3 > -2 && dist3 < 46) {
+            target = Math.min(target, approachSpeed(L, signals, { x: c.x, z: c.z, h: c.h, speed: c.speed, blinker: c.blinker }, target));
+            const decision = canEnterJunction(L, signals, { x: c.x, z: c.z, h: c.h, speed: c.speed, blinker: c.blinker }, []);
+            if (!decision.go && dist3 > -SIGNAL.boxHalf) {
+              if (dist3 < 1.9) {
+                sigHold = true;
+              }
+            }
+          }
+        } else {
+          c.signal = null;
+          c.blinker = 0;
+        }
+      }
+      if (sigHold) {
+        target = 0;
+        c.speed = 0;
+      } else if (blocked) {
         target = 0;
         if (c.speed < 0.5) {
           c.stopped += dt;
-          if (c.stopped > 1.6 && c.horn <= 0) {
+          const atRed = sig && sig.color !== "green" && sig.along - sig.stopAt < 30;
+          if (!atRed && c.stopped > 1.6 && c.horn <= 0) {
             c.horn = 2.2;
             events.push({ type: "horn", x: c.x, z: c.z });
           }
@@ -2594,9 +3070,11 @@
       c.vx = fwd2.x * c.speed;
       c.vz = fwd2.z * c.speed;
     }
+    state.t = (state.t || 0) + dt;
     const ev2 = events;
     if (playerCar) {
       for (const c of cars) {
+        if (c.wrecked) continue;
         const dx = playerCar.x - c.x, dz = playerCar.z - c.z;
         const d = Math.hypot(dx, dz);
         const minD = 3.3;
@@ -2607,11 +3085,493 @@
           playerCar.z += nz * push * 0.75;
           c.x -= nx * push * 0.25;
           c.z -= nz * push * 0.25;
+          const pvx = playerCar.vx || 0, pvz = playerCar.vz || 0;
+          const rel = Math.max(0, (pvx - (c.vx || 0)) * nx + (pvz - (c.vz || 0)) * nz);
           playerCar.vx = playerCar.vx * 0.55 + nx * 3.5;
           playerCar.vz = playerCar.vz * 0.55 + nz * 3.5;
           c.speed *= 0.5;
-          playerCar.impact = Math.max(playerCar.impact || 0, 2);
-          ev2.push({ type: "bump", x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2 });
+          playerCar.impact = Math.max(playerCar.impact || 0, 2 + rel * 0.35);
+          if (rel > 3.2) {
+            const dmgPlayer = applyDamage(playerCar, crashDamage(rel));
+            const dmgOther = applyDamage(c, crashDamage(rel));
+            if (dmgPlayer > 0) playerCar.crash = (playerCar.crash || 0) + dmgPlayer;
+            if (dmgOther > 0) c.crash = (c.crash || 0) + dmgOther;
+            ev2.push({ type: "bump", x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2, rel, player: dmgPlayer, other: dmgOther });
+            if (c.wrecked) {
+              state.wrecks = (state.wrecks || 0) + 1;
+              ev2.push({ type: "wreck", x: c.x, z: c.z, car: c });
+            }
+          } else {
+            ev2.push({ type: "bump", x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2, rel, player: 0, other: 0 });
+          }
+        }
+      }
+    }
+    return events;
+  }
+
+  // src/sim/police.js
+  var POLICE = {
+    patrolSpeed: 9.5,
+    chaseSpeed: 23,
+    maxUnits: 4,
+    startUnits: 2,
+    sirenRange: 260,
+    // units within this distance react to the wanted level
+    bustDist: 4.2,
+    // hold the player inside this radius…
+    bustTime: 1.6,
+    // …for this long at a standstill → BUSTED
+    laneOffset: 3.4,
+    // same lane offset as the ambient traffic
+    colliderR: 1.55,
+    // circle used against static colliders
+    turnRate: 2.1,
+    // rad/s at low speed
+    wpRadius: 5.5,
+    // waypoint switch distance
+    spawnMinDist: 70
+    // new patrol units appear at least this far from the player
+  };
+  var CRIME = {
+    redLight: 1,
+    wrongSide: 1,
+    hitCar: 1,
+    hitPedInjured: 2,
+    hitPedKilled: 4,
+    speeding: 1
+  };
+  var LEVEL_HEAT = [0, 1, 3, 6, 10, 16];
+  function createJustice() {
+    return { level: 0, heat: 0, quiet: 0, crimes: [], total: 0 };
+  }
+  function reportCrime(justice, kind, x, z, t2 = 0) {
+    const pts = CRIME[kind] || 1;
+    justice.heat += pts;
+    justice.quiet = 0;
+    justice.total++;
+    justice.crimes.push({ kind, x, z, t: t2 });
+    if (justice.crimes.length > 24) justice.crimes.shift();
+    let lvl = 0;
+    for (let i = 1; i <= 5; i++) if (justice.heat >= LEVEL_HEAT[i]) lvl = i;
+    justice.level = lvl;
+    return lvl;
+  }
+  function decayJustice(justice, dt) {
+    justice.quiet += dt;
+    if (justice.quiet > 20 && justice.heat > 0) {
+      justice.heat = Math.max(0, justice.heat - 0.12 * dt);
+    }
+    let lvl = 0;
+    for (let i = 1; i <= 5; i++) if (justice.heat >= LEVEL_HEAT[i]) lvl = i;
+    justice.level = lvl;
+    return lvl;
+  }
+  function clearWanted(justice) {
+    justice.heat = 0;
+    justice.level = 0;
+    justice.quiet = 0;
+    return justice;
+  }
+  function buildLanePath(L, nodes, offset = POLICE.laneOffset) {
+    const out = [];
+    if (!nodes || nodes.length < 2) return out;
+    const W = L.ROAD / 2;
+    for (let k = 0; k < nodes.length - 1; k++) {
+      const a = nodes[k], b = nodes[k + 1];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const len = Math.hypot(dx, dz) || 1;
+      const ux = dx / len, uz = dz / len;
+      const rx = -uz, rz = ux;
+      const lead = k > 0 ? W + 0.4 : 4;
+      const back = k < nodes.length - 2 ? W + 0.4 : 4;
+      out.push({ x: a.x + ux * lead + rx * offset, z: a.z + uz * lead + rz * offset, corner: false });
+      out.push({ x: b.x - ux * back + rx * offset, z: b.z - uz * back + rz * offset, corner: k < nodes.length - 2 });
+    }
+    return out;
+  }
+  var NODE = (L, i, j) => L.roads.nodes[i * (L.GRID + 1) + j];
+  function routeBetween(L, from, to) {
+    const N = L.GRID + 1;
+    const start = from.i * N + from.j, goal = to.i * N + to.j;
+    if (start === goal) {
+      const nb = L.roads.nodes.filter((n) => Math.abs(n.i - from.i) + Math.abs(n.j - from.j) === 1);
+      return nb.length ? [L.roads.nodes[start], nb[0], L.roads.nodes[start]] : null;
+    }
+    return findRoute(L, start, goal);
+  }
+  function createPolice(L, world2, seedRng, opts = {}) {
+    const units = [];
+    const n = opts.count === void 0 ? POLICE.startUnits : opts.count;
+    for (let k = 0; k < n; k++) {
+      const u = makeUnit(L, seedRng, k);
+      if (u) units.push(u);
+    }
+    return { units, justice: createJustice(), layout: L, world: world2, rng: seedRng, t: 0, signals: opts.signals || null, others: [] };
+  }
+  function makeUnit(L, rng, idx) {
+    const N = L.GRID + 1;
+    const i0 = Math.floor(rng() * N), j0 = Math.floor(rng() * N);
+    const start = { i: i0, j: j0 };
+    const dest = { i: Math.floor(rng() * N), j: Math.floor(rng() * N) };
+    const route = routeBetween(L, start, dest) || [NODE(L, i0, j0), NODE(L, (i0 + 1) % N, j0)];
+    const path = buildLanePath(L, route);
+    const first = path[0] || { x: NODE(L, i0, j0).x, z: NODE(L, i0, j0).z };
+    const second = path[1] || first;
+    const u = {
+      id: idx,
+      x: first.x,
+      z: first.z,
+      h: Math.atan2(second.x - first.x, -(second.z - first.z)),
+      speed: 0,
+      vx: 0,
+      vz: 0,
+      targetSpeed: POLICE.patrolSpeed * (0.85 + rng() * 0.3),
+      mode: "patrol",
+      // patrol | chase | idle
+      path,
+      wp: 1,
+      dest,
+      route,
+      blinker: 0,
+      siren: 0,
+      // siren seconds on (for audio); flash phase from time
+      stuck: 0,
+      bustTimer: 0,
+      yaw: 0,
+      checkpointTimer: 0,
+      damagedTimer: 0
+    };
+    initDamage(u);
+    return u;
+  }
+  function replanRoute(L, u, rng, avoid) {
+    const N = L.GRID + 1;
+    const near = nearestIntersection(L, u.x, u.z);
+    const start = { i: near.i, j: near.j };
+    let dest = start;
+    for (let tries = 0; tries < 8; tries++) {
+      dest = { i: Math.floor(rng() * N), j: Math.floor(rng() * N) };
+      const man = Math.abs(dest.i - start.i) + Math.abs(dest.j - start.j);
+      if (man >= 2) break;
+    }
+    void avoid;
+    const rt = routeBetween(L, start, dest) || [NODE(L, start.i, start.j), NODE(L, dest.i, dest.j)];
+    const path = buildLanePath(L, rt);
+    if (path.length < 2) return false;
+    u.route = rt;
+    u.path = path;
+    u.wp = 1;
+    u.dest = dest;
+    return true;
+  }
+  function spawnUnitNear(state, x, z, minDist = POLICE.spawnMinDist) {
+    const L = state.layout;
+    if (!L || state.units.length >= POLICE.maxUnits) return null;
+    const near = nearestIntersection(L, x, z);
+    const N = L.GRID + 1;
+    let best = null, bestD = -1;
+    for (let tries = 0; tries < 24; tries++) {
+      const i = Math.floor(state.rng() * N), j = Math.floor(state.rng() * N);
+      const n = NODE(L, i, j);
+      const d = Math.hypot(n.x - x, n.z - z);
+      if (d >= minDist && d < 320 && d > bestD) {
+        bestD = d;
+        best = { i, j };
+      }
+    }
+    if (!best) best = { i: near.i, j: near.j };
+    const u = makeUnit(L, state.rng, state.units.length + Math.floor(state.rng() * 1e3));
+    const n0 = NODE(L, best.i, best.j);
+    const nb = L.roads.nodes.filter((n) => Math.abs(n.i - best.i) + Math.abs(n.j - best.j) === 1);
+    if (nb.length) {
+      const n1 = nb[Math.floor(state.rng() * nb.length)];
+      const rt = routeBetween(L, best, { i: Math.floor(state.rng() * N), j: Math.floor(state.rng() * N) }) || [n0, n1];
+      const path = buildLanePath(L, rt);
+      if (path.length >= 2) {
+        u.path = path;
+        u.wp = 1;
+        u.route = rt;
+        u.x = path[0].x;
+        u.z = path[0].z;
+        u.h = Math.atan2(path[1].x - path[0].x, -(path[1].z - path[0].z));
+        u.speed = 6;
+        u.dest = { i: Math.floor(state.rng() * N), j: Math.floor(state.rng() * N) };
+      }
+    }
+    state.units.push(u);
+    return u;
+  }
+  function lineClear(world2, ax, az, bx, bz) {
+    if (!world2 || !world2.hash) return true;
+    const steps = 6;
+    for (let s = 1; s < steps; s++) {
+      const t2 = s / steps;
+      const x = ax + (bx - ax) * t2, z = az + (bz - az) * t2;
+      const near = world2.hash.query(x, z, 1.2);
+      for (const c of near) {
+        if (Math.abs(x - c.x) < c.hw + 0.6 && Math.abs(z - c.z) < c.hd + 0.6) return false;
+      }
+    }
+    return true;
+  }
+  function stepPolice(state, playerCar, dt) {
+    const events = [];
+    const L = state.layout, world2 = state.world;
+    state.t += dt;
+    const justice = state.justice;
+    const prevLevel = justice.level;
+    decayJustice(justice, dt);
+    if (justice.level !== prevLevel) events.push({ type: "wanted", level: justice.level });
+    let chasing = 0;
+    for (const u of state.units) {
+      if (u.wrecked) continue;
+      if (u.mode === "chase") chasing++;
+    }
+    if (justice.level > 0 && chasing === 0 && !playerCar.wrecked) {
+      let nearest = null, nd = Infinity;
+      for (const u of state.units) {
+        if (u.wrecked) continue;
+        const d = Math.hypot(u.x - playerCar.x, u.z - playerCar.z);
+        if (d < nd) {
+          nd = d;
+          nearest = u;
+        }
+      }
+      if (nearest && nd < POLICE.sirenRange) {
+        nearest.mode = "chase";
+        nearest.siren = 0.02;
+        events.push({ type: "siren", unit: nearest });
+      } else {
+        const nu = spawnUnitNear(state, playerCar.x, playerCar.z, Math.min(140, POLICE.spawnMinDist));
+        if (nu) {
+          nu.mode = "chase";
+          nu.siren = 0.02;
+          events.push({ type: "siren", unit: nu });
+        }
+      }
+    }
+    if (justice.level >= 3 && state.units.filter((u) => u.mode === "chase" && !u.wrecked).length < 2) {
+      if (state.units.length < POLICE.maxUnits) {
+        const nu = spawnUnitNear(state, playerCar.x, playerCar.z, 110);
+        if (nu) {
+          nu.mode = "chase";
+          nu.siren = 0.01;
+          events.push({ type: "siren", unit: nu });
+        }
+      }
+    }
+    for (let k = 0; k < state.units.length; k++) {
+      const u = state.units[k];
+      if (u.wrecked) {
+        u.speed = 0;
+        u.vx = 0;
+        u.vz = 0;
+        u.siren = 0;
+        continue;
+      }
+      u.crash = 0;
+      let targetX, targetZ, desired;
+      const dxp = playerCar.x - u.x, dzp = playerCar.z - u.z;
+      const distP = Math.hypot(dxp, dzp);
+      const wantChase = justice.level > 0 && !playerCar.wrecked && (u.mode === "chase" || distP < POLICE.sirenRange);
+      if (wantChase) {
+        if (u.mode !== "chase") {
+          u.mode = "chase";
+          u.siren = 0.02;
+          events.push({ type: "siren", unit: u });
+        }
+      } else if (u.mode === "chase") {
+        u.mode = "patrol";
+        u.siren = 0;
+        u.stuck = 0;
+        u.dest = nearestIntersection(L, u.x, u.z);
+        replanRoute(L, u, state.rng);
+      }
+      const wp = u.path[Math.min(u.wp, u.path.length - 1)] || { x: u.x, z: u.z };
+      const dWp = Math.hypot(wp.x - u.x, wp.z - u.z);
+      if (u.mode === "chase") {
+        u.siren = 0.05;
+        const direct = distP < 26 && lineClear(world2, u.x, u.z, playerCar.x, playerCar.z);
+        if (direct) {
+          targetX = playerCar.x;
+          targetZ = playerCar.z;
+          desired = clamp(4 + distP * 0.9, 5, POLICE.chaseSpeed);
+        } else {
+          u.checkpointTimer -= dt;
+          if (u.checkpointTimer <= 0 || u.wp >= u.path.length) {
+            u.checkpointTimer = 1.6;
+            const pn = nearestIntersection(L, playerCar.x, playerCar.z);
+            const un = nearestIntersection(L, u.x, u.z);
+            const rt = routeBetween(L, un, pn);
+            if (rt && rt.length >= 2) {
+              const path = buildLanePath(L, rt);
+              if (path.length >= 2) {
+                u.path = path;
+                u.wp = 1;
+              }
+            }
+          }
+          const w2 = u.path[Math.min(u.wp, u.path.length - 1)];
+          targetX = w2.x;
+          targetZ = w2.z;
+          desired = POLICE.chaseSpeed * (0.8 + Math.min(0.2, justice.level * 0.04));
+        }
+      } else {
+        if (u.wp >= u.path.length || dWp < POLICE.wpRadius) {
+          if (u.wp + 1 >= u.path.length) {
+            if (!replanRoute(L, u, state.rng)) {
+              u.wp = 0;
+            }
+          } else {
+            u.wp++;
+          }
+        }
+        const w2 = u.path[Math.min(u.wp, u.path.length - 1)];
+        targetX = w2.x;
+        targetZ = w2.z;
+        desired = u.targetSpeed;
+      }
+      const dx = targetX - u.x, dz = targetZ - u.z;
+      const desiredH = Math.atan2(dx, -dz);
+      const ang = wrapAngle(desiredH - u.h);
+      const turn = clamp(ang, -POLICE.turnRate * dt, POLICE.turnRate * dt);
+      u.yaw = ang;
+      if (u.mode === "patrol" && Math.abs(ang) > 0.6) desired *= 0.45;
+      let sigHold = false;
+      if (u.mode === "patrol" && state.signals) {
+        const s = nextSignal(L, state.signals, u.x, u.z, u.h, 58);
+        if (s) {
+          const dist3 = s.along - s.stopAt;
+          if (dist3 > -2 && dist3 < 42) {
+            desired = Math.min(desired, approachSpeed(L, state.signals, { x: u.x, z: u.z, h: u.h, speed: u.speed, blinker: 0 }, desired));
+            const dec = canEnterJunction(L, state.signals, { x: u.x, z: u.z, h: u.h, speed: u.speed, blinker: 0 }, state.units);
+            if (!dec.go && dist3 > -SIGNAL.boxHalf && dist3 < 1.9) sigHold = true;
+          }
+        }
+      }
+      if (sigHold) {
+        desired = 0;
+        u.speed = 0;
+      }
+      if (u.mode === "patrol" && desired > 0.2) {
+        const f = headingVec(u.h);
+        for (const o of state.others || []) {
+          if (!o || o.wrecked) continue;
+          const rx = o.x - u.x, rz = o.z - u.z;
+          const along = rx * f.x + rz * f.z;
+          const lat = Math.abs(-rx * f.z + rz * f.x);
+          if (along > 0 && along < 12 + u.speed * 0.6 && lat < 2.6) {
+            desired = Math.min(desired, Math.max(0, (along - 7.5) * 0.9));
+          }
+        }
+      }
+      const accel = u.mode === "chase" ? 9.5 : 4.5, brake = u.mode === "chase" ? 16 : 9;
+      u.speed += clamp(desired - u.speed, -brake * dt, accel * dt);
+      u.speed = Math.max(0, u.speed);
+      u.h = wrapAngle(u.h + turn);
+      const f2 = headingVec(u.h);
+      u.vx = f2.x * u.speed;
+      u.vz = f2.z * u.speed;
+      u.x += u.vx * dt;
+      u.z += u.vz * dt;
+      u.blinker = u.mode === "patrol" && Math.abs(ang) > 0.5 ? 1 : 0;
+      if (world2 && world2.hash) {
+        const R = POLICE.colliderR;
+        const near = world2.hash.query(u.x, u.z, R + 1);
+        for (const c of near) {
+          const ddx = u.x - c.x, ddz = u.z - c.z;
+          if (Math.abs(ddx) > c.hw + R || Math.abs(ddz) > c.hd + R) continue;
+          const px = c.hw + R - Math.abs(ddx), pz = c.hd + R - Math.abs(ddz);
+          if (px < pz) u.x = c.x + (ddx >= 0 ? 1 : -1) * (c.hw + R);
+          else u.z = c.z + (ddz >= 0 ? 1 : -1) * (c.hd + R);
+          u.speed *= 0.75;
+        }
+      }
+      if (u.speed < 0.4 && desired > 1.5) u.stuck += dt;
+      else u.stuck = 0;
+      if (u.stuck > 4.5) {
+        u.stuck = 0;
+        if (u.mode === "patrol") replanRoute(L, u, state.rng);
+      }
+      u.siren = u.mode === "chase" ? 0.05 : Math.max(0, u.siren - dt);
+      if (state.others) {
+        for (const o of state.others) {
+          if (!o) continue;
+          const ddx = o.x - u.x, ddz = o.z - u.z;
+          const d = Math.hypot(ddx, ddz);
+          const minD = 3.1;
+          if (d < minD && d > 0.01) {
+            const push = minD - d;
+            const isPlayer = o === playerCar;
+            const k2 = isPlayer ? 0.6 : 0.85;
+            if (isPlayer) {
+            } else {
+              o.x += ddx / d * push * k2;
+              o.z += ddz / d * push * k2;
+              o.speed *= 0.8;
+            }
+            u.x -= ddx / d * push * (isPlayer ? 0.25 : 0.15);
+            u.z -= ddz / d * push * (isPlayer ? 0.25 : 0.15);
+            u.speed *= 0.92;
+          }
+        }
+      }
+    }
+    if (playerCar && !playerCar.wrecked) {
+      let touching = false;
+      for (const u of state.units) {
+        if (u.wrecked) continue;
+        const dx = playerCar.x - u.x, dz = playerCar.z - u.z;
+        const d = Math.hypot(dx, dz);
+        const minD = 3.4;
+        if (d >= minD) continue;
+        touching = true;
+        const nx = d > 0.01 ? dx / d : 1, nz = d > 0.01 ? dz / d : 0;
+        const push = minD - d;
+        playerCar.x += nx * push * 0.7;
+        playerCar.z += nz * push * 0.7;
+        u.x -= nx * push * 0.3;
+        u.z -= nz * push * 0.3;
+        const rel = Math.max(0, ((playerCar.vx || 0) - u.vx) * nx + ((playerCar.vz || 0) - u.vz) * nz);
+        if (rel > 2.5) {
+          const dmgP = applyDamage(playerCar, crashDamage(rel) * 0.8);
+          const dmgU = applyDamage(u, crashDamage(rel) * 0.7);
+          playerCar.vx = playerCar.vx * 0.6 + nx * 3;
+          playerCar.vz = playerCar.vz * 0.6 + nz * 3;
+          u.speed *= 0.6;
+          if (dmgP > 0) playerCar.crash = (playerCar.crash || 0) + dmgP;
+          events.push({ type: "bump", x: (playerCar.x + u.x) / 2, z: (playerCar.z + u.z) / 2, rel, player: dmgP, other: dmgU });
+          if (u.wrecked) {
+            u.siren = 0;
+            u.mode = "idle";
+          }
+        }
+      }
+      const standstill = touching && Math.abs(playerCar.speed || 0) < 1.5 && justice.level > 0;
+      for (const u of state.units) {
+        if (u.mode !== "chase") {
+          u.bustTimer = 0;
+          continue;
+        }
+        if (standstill) {
+          u.bustTimer += dt;
+          if (u.bustTimer > POLICE.bustTime) {
+            u.bustTimer = 0;
+            clearWanted(justice);
+            for (const o of state.units) {
+              o.bustTimer = 0;
+              if (o.mode === "chase") {
+                o.mode = "patrol";
+                o.siren = 0;
+              }
+            }
+            events.push({ type: "busted", unit: u });
+            events.push({ type: "wanted", level: 0 });
+            break;
+          }
+        } else {
+          u.bustTimer = Math.max(0, u.bustTimer - dt * 0.5);
         }
       }
     }
@@ -2637,7 +3597,22 @@
     // car proximity that triggers a dodge
     evadeMax: 0.2,
     // max sideways dodge from the ring line
-    kidChance: 0.12
+    kidChance: 0.12,
+    // ---- injuries: a car that actually touches a walker knocks them down
+    bodyRadius: 0.42,
+    // pedestrian body radius for car contact
+    hitSpeed: 2.6,
+    // car speed above which contact knocks the walker down
+    stumbleSpeed: 1.2,
+    // slower contact only stumbles (no damage)
+    downTime: 1.6,
+    // seconds lying on the ground before getting up (if alive)
+    injuredSpeedK: 0.45,
+    // walking speed multiplier while hurt
+    hurtLimit: 55,
+    // health below which a walker is "injured" (limping)
+    reviveTime: 14
+    // a dead walker is replaced after this long (new pedestrian)
   };
   var SKIN = [[0.87, 0.69, 0.53], [0.78, 0.59, 0.44], [0.66, 0.47, 0.34], [0.93, 0.78, 0.64], [0.55, 0.38, 0.28]];
   var HAIR = [[0.09, 0.07, 0.06], [0.17, 0.11, 0.08], [0.3, 0.21, 0.14], [0.56, 0.56, 0.57], [0.42, 0.32, 0.22]];
@@ -2812,7 +3787,26 @@
             mode: "ring",
             cross: null,
             crossings: 0,
-            look
+            look,
+            health: 100,
+            hurt: 0,
+            // 0..100; hurt > 0 after a hit
+            down: 0,
+            // seconds left lying on the ground
+            fall: 0,
+            // 0 standing .. 1 lying flat (animated)
+            dead: false,
+            deadTime: 0,
+            hitTimer: 0,
+            // cooldown so one impact counts once
+            vx: 0,
+            vz: 0,
+            // knock-back velocity while airborne/down
+            downYaw: 0,
+            downPitch: 0,
+            // lying pose
+            lastHitBy: null,
+            deaths: 0
           };
           list.push(p);
         }
@@ -2820,14 +3814,112 @@
     }
     return { list, layout: layout2, rng: stepRng || seedRng, time: 0 };
   }
-  function stepPedestrians(state, car, dt) {
-    if (!state || !state.list) return state;
+  function stepPedestrians(state, car, dt, opts = {}) {
+    const events = [];
+    if (!state || !state.list) return events;
+    state.events = events;
     state.time += dt;
     const rng = state.rng;
     const list = state.list;
     const layout2 = state.layout;
+    const cars = [];
+    if (car) cars.push(car);
+    if (opts.cars) {
+      for (const c of opts.cars) if (c && !c.wrecked) cars.push(c);
+    }
+    const hitSpeed = PED.hitSpeed;
+    const touched = opts.hitBy ? null : car;
     for (let i = 0; i < list.length; i++) {
       const p = list[i];
+      if (p.dead) {
+        p.deadTime += dt;
+        p.fall = Math.min(1, p.fall + dt * 5);
+        p.vx *= Math.max(0, 1 - 2.5 * dt);
+        p.vz *= Math.max(0, 1 - 2.5 * dt);
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+        if (p.deadTime > PED.reviveTime) respawnPed(p, layout2, rng);
+        continue;
+      }
+      if (p.down > 0) {
+        p.down -= dt;
+        p.fall = Math.min(1, p.fall + dt * 5.5);
+        p.vx *= Math.max(0, 1 - 3.2 * dt);
+        p.vz *= Math.max(0, 1 - 3.2 * dt);
+        p.x += p.vx * dt;
+        p.z += p.vz * dt;
+        p.y = Math.max(PED.roadY, damp(p.y, PED.roadY, 8, dt));
+        p.amp = damp(p.amp, 0, 10, dt);
+        p.speed = 0;
+        if (p.down <= 0) {
+          p.down = 0;
+          if (p.health <= 0) {
+            p.dead = true;
+            p.deadTime = 0;
+            p.deaths++;
+            events.push({ type: "dead", x: p.x, z: p.z, ped: p, by: p.lastHitBy, speed: p.hitSpeed || 0 });
+          }
+        }
+        continue;
+      }
+      if (p.hitTimer > 0) p.hitTimer -= dt;
+      if (p.fall > 0) p.fall = Math.max(0, p.fall - dt * 3.2);
+      if (cars.length && p.hitTimer <= 0) {
+        for (let k = 0; k < cars.length; k++) {
+          const c = cars[k];
+          const dx = p.x - c.x, dz = p.z - c.z;
+          const d2 = dx * dx + dz * dz;
+          let contact = false;
+          if (typeof c.h === "number" && isFinite(c.h)) {
+            const fx = Math.sin(c.h), fz = -Math.cos(c.h);
+            const along = dx * fx + dz * fz;
+            const lat = -dx * fz + dz * fx;
+            const halfL = (c.halfLen === void 0 ? 2.05 : c.halfLen) + PED.bodyRadius * 0.6;
+            const halfW = (c.halfWid === void 0 ? 0.98 : c.halfWid) + PED.bodyRadius * 0.8;
+            contact = Math.abs(along) < halfL && Math.abs(lat) < halfW;
+          } else {
+            const reach = (c.radius || 1.15) + PED.bodyRadius;
+            contact = d2 < reach * reach;
+          }
+          if (!contact) continue;
+          const cs = Math.hypot(c.vx || 0, c.vz || 0) || Math.abs(c.speed || 0);
+          if (cs < PED.stumbleSpeed) break;
+          const l = Math.hypot(c.vx || 0, c.vz || 0) || 1;
+          const hh = typeof c.h === "number" && isFinite(c.h) ? c.h : 0;
+          const vx = c.vx || Math.sin(hh) * cs, vz = c.vz || -Math.cos(hh) * cs;
+          const kx = vx / l * cs * 0.75 + (d2 > 0.01 ? dx / Math.sqrt(d2) * 1.4 * cs * 0.25 : 0);
+          const kz = vz / l * cs * 0.75 + (d2 > 0.01 ? dz / Math.sqrt(d2) * 1.4 * cs * 0.25 : 0);
+          p.hitTimer = 0.9;
+          p.lastHitBy = c;
+          p.hitSpeed = cs;
+          p.vx = kx;
+          p.vz = kz;
+          const dmg = cs >= DAMAGE.pedKillSpeed ? 100 : Math.max(12, (cs - PED.stumbleSpeed) * DAMAGE.pedScale * 2.2);
+          p.health = Math.max(0, p.health - dmg);
+          p.hurt = Math.max(p.hurt, 1);
+          p.hurry = 0;
+          p.alert = 0;
+          p.down = PED.downTime * (p.health <= 0 ? 0.55 : 1);
+          p.downYaw = Math.atan2(kx, -kz);
+          p.downPitch = 0;
+          p.fall = Math.max(p.fall, 0.02);
+          p.ox = 0;
+          p.oz = 0;
+          p.mode = "ring";
+          p.cross = null;
+          events.push({ type: "hit", x: p.x, z: p.z, ped: p, by: c, speed: cs });
+          if (p.health <= 0) {
+            p.down = Math.min(p.down, 0.55);
+          } else {
+            events.push({ type: "injured", x: p.x, z: p.z, ped: p, by: c, speed: cs });
+          }
+          break;
+        }
+        if (p.down > 0) {
+          p.amp = damp(p.amp, 0, 10, dt);
+          continue;
+        }
+      }
       if (car) {
         const cdx = p.x - car.x, cdz = p.z - car.z;
         const cdist = Math.hypot(cdx, cdz);
@@ -2887,6 +3979,9 @@
           const target = p.baseSpeed * (p.hurry > 0 ? 1.5 : 1);
           p.speed = damp(p.speed, target, 3.4, dt);
         }
+        if (p.hurt > 0) {
+          p.speed = Math.min(p.speed, p.baseSpeed * PED.injuredSpeedK);
+        }
         const ds = p.dir * p.speed * dt;
         const perim = p.ring.perim;
         let took = false;
@@ -2926,8 +4021,121 @@
       p.amp = damp(p.amp, p.speed > 0.2 ? 1 : 0, 6, dt);
       const spread = Math.abs(Math.sin(p.phase)) * p.amp;
       p.bob = -0.86 * (1 - Math.cos(0.4 * spread)) * 0.8;
+      if (p.hurt > 0) {
+        p.hurt = Math.max(0, p.hurt - 0.06 * dt);
+        if (p.health < 100 && p.hurt <= 0.02) p.health = Math.min(100, p.health + 1.2 * dt);
+      }
     }
-    return state;
+    void touched;
+    return events;
+  }
+  function respawnPed(p, layout2, rng) {
+    p.dead = false;
+    p.deadTime = 0;
+    p.down = 0;
+    p.hurt = 0;
+    p.health = 100;
+    p.fall = 0;
+    p.hitTimer = 0;
+    p.vx = 0;
+    p.vz = 0;
+    p.ox = 0;
+    p.oz = 0;
+    p.mode = "ring";
+    p.cross = null;
+    p.inset = PED.insetMin + rng() * (PED.insetMax - PED.insetMin);
+    p.ring = makeRing(layout2, p.bx, p.bz, p.inset);
+    p.links = buildPedLinks(layout2, p.bx, p.bz, p.inset);
+    p.s = rng() * p.ring.perim;
+    p.dir = rng() < 0.5 ? 1 : -1;
+    const pt = ringPoint(p.ring, p.s);
+    p.x = pt.x;
+    p.z = pt.z;
+    p.y = PED.sidewalkY;
+    p.h = ringHeading(p.ring, p.s, p.dir);
+    p.look = makePedLook(rng);
+    p.baseSpeed = (p.look.kid ? 0.82 : 1) * (PED.walkMin + rng() * (PED.walkMax - PED.walkMin));
+    p.speed = p.baseSpeed;
+  }
+
+  // src/render/signal_mesh.js
+  var SIG_VERT_CAP = 128;
+  var SIG_VERTS_PER_LAMP = 6;
+  var LAMP_Y = [4.43, 4.05, 3.67];
+  var D = 9.2;
+  var LIT = [
+    [1, 0.1, 0.06],
+    // red
+    [1, 0.68, 0.08],
+    // amber
+    [0.1, 0.95, 0.3]
+    // green
+  ];
+  var DARK = [
+    [0.16, 0.025, 0.02],
+    [0.16, 0.11, 0.02],
+    [0.02, 0.13, 0.05]
+  ];
+  function buildSignalLamps(data, layout2, signals, eye, range = 150) {
+    const grid = layout2.GRID;
+    const R2 = range * range;
+    let o = 0;
+    let lamps = 0;
+    for (let i = 0; i <= grid; i++) {
+      const cx = layout2.streetC(i);
+      if (Math.abs(cx - eye[0]) > range + 24) continue;
+      for (let j = 0; j <= grid; j++) {
+        const cz = layout2.streetC(j);
+        if (Math.abs(cz - eye[2]) > range + 24) continue;
+        const dx = cx - eye[0], dz = cz - eye[2];
+        if (dx * dx + dz * dz > R2) continue;
+        if (lamps + 4 > SIG_VERT_CAP) break;
+        const st = signalAt(i, j, signals.t);
+        const nsLit = st.ns === "green" ? 2 : st.ns === "yellow" ? 1 : 0;
+        const ewLit = st.ew === "green" ? 2 : st.ew === "yellow" ? 1 : 0;
+        const corners = [
+          [1, -1, 0, 1, nsLit],
+          // NE faces +Z
+          [-1, 1, 0, -1, nsLit],
+          // SW faces −Z
+          [-1, -1, 1, 0, ewLit],
+          // NW faces +X
+          [1, 1, -1, 0, ewLit]
+          // SE faces −X
+        ];
+        for (const [sx, sz, nx, nz, lit] of corners) {
+          const px = cx + sx * D, pz = cz + sz * D;
+          for (let k = 0; k < 3; k++) {
+            const y = LAMP_Y[k];
+            const col = k === lit ? LIT[k] : DARK[k];
+            const fx = px + nx * 0.236, fz = pz + nz * 0.236;
+            const tx = -nz * 0.1, tz = nx * 0.1;
+            const hy = 0.115;
+            const p0 = [fx - tx, y - hy, fz - tz];
+            const p1 = [fx + tx, y - hy, fz + tz];
+            const p2 = [fx + tx, y + hy, fz + tz];
+            const p3 = [fx - tx, y + hy, fz - tz];
+            const quad = [p0, p2, p1, p0, p3, p2];
+            for (const p of quad) {
+              data[o++] = p[0];
+              data[o++] = p[1];
+              data[o++] = p[2];
+              data[o++] = nx;
+              data[o++] = 0;
+              data[o++] = nz;
+              data[o++] = col[0];
+              data[o++] = col[1];
+              data[o++] = col[2];
+              data[o++] = 0;
+              data[o++] = 0;
+              data[o++] = MAT_EMISSIVE;
+            }
+          }
+          lamps++;
+        }
+      }
+    }
+    return o / 12;
   }
 
   // src/render/ped_mesh.js
@@ -3183,17 +4391,37 @@
   function posePed(out, baseV, tmpl, p, hipDrop) {
     const look = p.look;
     const B = look.build, H = look.height;
-    const c = Math.cos(p.h), s = Math.sin(p.h);
-    _Yaw[0] = c;
-    _Yaw[1] = 0;
-    _Yaw[2] = -s;
-    _Yaw[3] = 0;
-    _Yaw[4] = 1;
-    _Yaw[5] = 0;
-    _Yaw[6] = s;
-    _Yaw[7] = 0;
-    _Yaw[8] = c;
-    const tx = p.x, ty = p.y + hipDrop, tz = p.z;
+    const fall = p.fall || 0;
+    let c = Math.cos(p.h), s = Math.sin(p.h);
+    hipDrop = hipDrop || 0;
+    let baseY = p.y + hipDrop * (1 - fall), baseOffZ = 0;
+    if (fall > 1e-3) {
+      const pitch = -Math.sin(Math.min(1, fall) * Math.PI * 0.5) * Math.PI * 0.5;
+      const cp2 = Math.cos(pitch), sp2 = Math.sin(pitch);
+      const y0 = c, y1 = -s;
+      const z0 = s, z1 = c;
+      _Yaw[0] = y0;
+      _Yaw[1] = y1 * sp2;
+      _Yaw[2] = y1 * cp2;
+      _Yaw[3] = 0;
+      _Yaw[4] = cp2;
+      _Yaw[5] = -sp2;
+      _Yaw[6] = z0;
+      _Yaw[7] = z1 * sp2;
+      _Yaw[8] = z1 * cp2;
+    } else {
+      _Yaw[0] = c;
+      _Yaw[1] = 0;
+      _Yaw[2] = -s;
+      _Yaw[3] = 0;
+      _Yaw[4] = 1;
+      _Yaw[5] = 0;
+      _Yaw[6] = s;
+      _Yaw[7] = 0;
+      _Yaw[8] = c;
+    }
+    const yawC = Math.cos(p.h), yawS = Math.sin(p.h);
+    const tx = p.x, ty = baseY, tz = p.z;
     const parts = tmpl.parts;
     const tv = tmpl.verts;
     const emit = (kind, R, wpx, wpy, wpz) => {
@@ -3208,9 +4436,9 @@
       const dx = wpx - (R[0] * rx + R[1] * ry + R[2] * rz);
       const dy = wpy - (R[3] * rx + R[4] * ry + R[5] * rz);
       const dz = wpz - (R[6] * rx + R[7] * ry + R[8] * rz);
-      const bx = tx + c * dx - s * dz;
+      const bx = tx + yawC * dx - yawS * dz;
       const by = ty + dy;
-      const bz = tz + s * dx + c * dz;
+      const bz = tz + yawS * dx + yawC * dz;
       let so = part.start * 12;
       let o = (baseV + part.start) * 12;
       const oEnd = (baseV + part.end) * 12;
@@ -3763,6 +4991,19 @@ void main() {
   float seed = 0.0;
   bool uvMat = mat > 4.5 && mat < 11.5;
   if (uvMat) { ao = clamp(vUV.x, 0.0, 1.5); seed = vUV.y; }
+
+  // ---------------- dynamic vehicle lamps: pure self-lit colour (vibrant, never fog-free at close range)
+  if (mat > 12.5) {
+    float pulse;
+    if (mat > 13.5 && mat < 14.5) pulse = 0.35 + 0.65 * step(0.5, fract(uTime * 2.6));
+    else if (mat > 14.5) pulse = 0.35 + 0.65 * step(0.5, fract(uTime * 2.6 + 0.5));
+    else pulse = 0.55 + 0.45 * step(0.5, fract(uTime * 1.35 + seed * 0.3));
+    vec3 lc = col * (mat > 13.5 ? 2.4 : 1.75) * pulse;
+    float dl = length(uCamPos - vWorld);
+    float fl = 1.0 - exp(-pow(dl * uFogDensity, 1.6));
+    frag = vec4(aces(mix(lc, uFogColor, clamp(fl, 0.0, 1.0)) * uExposure), uAlpha);
+    return;
+  }
 
   // ---------------- unlit / emissive
   if (uEmissive > 0.001) {
@@ -5384,6 +6625,51 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       MB.box(0, roofY + 0.105, 0.06 * HL, 0.58, 0.17, 0.2, [1, 0.84, 0.25], 0, { mat: MAT_EMISSIVE });
       MB.box(0, roofY + 0.015, 0.06 * HL, 0.46, 0.05, 0.24, trim);
     }
+    if (opts.police) {
+      const navy = [0.07, 0.16, 0.42];
+      const stripeY0 = botAt(0) + (topAt(0) - botAt(0)) * 0.54;
+      for (const sgn of [-1, 1]) {
+        for (let k = 0; k < 6; k++) {
+          const t0 = mix(glassFrontT + 0.02, glassRearT - 0.02, k / 6), t1 = mix(glassFrontT + 0.02, glassRearT - 0.02, (k + 1) / 6);
+          const tm = (t0 + t1) / 2, y = stripeY0;
+          const x = surfaceX(tm, y);
+          const dx = surfaceX(t1, y) - surfaceX(t0, y);
+          const yaw = Math.atan2(dx, (t1 - t0) * HL);
+          MB.box(sgn * (x + 8e-3), y, tm * HL, 0.022, 0.16, Math.abs((t1 - t0) * HL) + 0.02, navy, sgn > 0 ? -yaw : yaw);
+        }
+      }
+      const pCell = 0.24 / 7;
+      const pW = letteringWidth("POLICE", pCell);
+      const pz0 = zF + Rarch + 0.18, pz1 = zR - Rarch - 0.18;
+      const pMid = (pz0 + pz1) / 2;
+      const pCell2 = Math.min(pCell, (pz1 - pz0 - 0.1) / pW * pCell);
+      const pW2 = letteringWidth("POLICE", pCell2);
+      const pBase = stripeY0 + 0.11;
+      const white = [0.96, 0.96, 0.97];
+      for (const sgn of [-1, 1]) {
+        const zStart = pMid + sgn * (pW2 / 2);
+        emitLettering(MB, "POLICE", {
+          cell: pCell2,
+          col: white,
+          mat: MAT_EMISSIVE,
+          normal: [sgn, 0, 0],
+          map: (u, v) => {
+            const z = zStart - sgn * u, y = pBase + v;
+            const x = surfaceX(clamp2(z / HL, -1, 1), clamp2(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.022;
+            return [sgn * x, y, z];
+          }
+        });
+      }
+      const lbZ = 0.5 * (roofStartT + roofEndT) * HL * 0.55;
+      const lbY = roofY + 0.075;
+      MB.box(0, lbY - 0.03, lbZ, 1.08, 0.055, 0.24, trim);
+      MB.box(-0.36, lbY + 0.035, lbZ, 0.34, 0.105, 0.2, [0.34, 0.045, 0.04]);
+      MB.box(0.36, lbY + 0.035, lbZ, 0.34, 0.105, 0.2, [0.04, 0.09, 0.34]);
+      MB.box(0, lbY + 0.035, lbZ, 0.16, 0.09, 0.18, [0.62, 0.62, 0.58]);
+      MB.box(0, noseMidY - noseH * 0.02, zF0 - 0.06, noseHW * 1.15, 0.08, 0.07, [0.1, 0.11, 0.13]);
+      for (const sgn of [-1, 1]) MB.box(sgn * noseHW * 0.42, noseMidY + noseH * 0.1, zF0 - 0.06, 0.05, 0.32, 0.07, [0.1, 0.11, 0.13]);
+      MB.box(0, noseMidY + noseH * 0.34, zF0 - 0.06, noseHW * 1.15, 0.07, 0.07, [0.1, 0.11, 0.13]);
+    }
     const trackHalf = HW - S.wheelW / 2 - 0.015;
     const wheels = [];
     for (const [z, front] of [[zF, true], [zR, false]]) {
@@ -5472,8 +6758,8 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         const A = [xf, y0 + py * 0.42, z0 + pz * 0.42];
         const B = [xf, y1 + py, z1 + pz];
         const C = [xf, y1 - py, z1 - pz];
-        const D = [xf, y0 - py * 0.42, z0 - pz * 0.42];
-        quadSmooth(mb, A, B, C, D, n, n, n, n, n, rim, MAT_LIT);
+        const D2 = [xf, y0 - py * 0.42, z0 - pz * 0.42];
+        quadSmooth(mb, A, B, C, D2, n, n, n, n, n, rim, MAT_LIT);
       }
       disc(mb, xr + s * 0.03, hubR, hub, n, 10);
       disc(mb, xr + s * 0.04, hubR * 0.42, rimDark, n, 8);
@@ -5559,6 +6845,23 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
     mb.cyl(0, 0, 0, 0.16, 0.11, 8, metal, 8, false);
     mb.box(0.9, 8, 0, 2, 0.12, 0.12, metal);
     mb.box(1.7, 7.85, 0, 0.7, 0.16, 0.42, [1, 0.82, 0.45], 0, { mat: MAT_EMISSIVE });
+    return { vertices: mb.buildVertexArray().slice(), indices: null };
+  }
+  function buildPoliceStrobeModel() {
+    const mb = new MeshBuilder(64);
+    const y = 1.58, z = -0.55;
+    mb.box(-0.36, y, z, 0.36, 0.12, 0.22, [1, 0.12, 0.08], 0, { mat: 14 });
+    mb.box(0.36, y, z, 0.36, 0.12, 0.22, [0.14, 0.36, 1], 0, { mat: 15 });
+    return { vertices: mb.buildVertexArray().slice(), indices: null };
+  }
+  function buildBlinkerModel(side) {
+    const mb = new MeshBuilder(96);
+    const amber = [1, 0.62, 0.08];
+    const x = side * 0.8;
+    for (const z of [-2.02, 2.02]) {
+      mb.box(x, 0.7, z, 0.2, 0.1, 0.08, amber, 0, { mat: 13 });
+      mb.box(x, 0.7, z + (z < 0 ? -5e-3 : 5e-3), 0.1, 0.16, 0.06, amber, 0, { mat: 13 });
+    }
     return { vertices: mb.buildVertexArray().slice(), indices: null };
   }
   var Particles = class {
@@ -5912,6 +7215,89 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         o.stop(t2 + 0.36);
       }
     }
+    /** Two-tone police siren wail; `vol` 0..1 scales with distance. */
+    sirenPulse(vol = 0.5, high = false) {
+      if (!this.ready) return;
+      const ctx = this.ctx, t2 = ctx.currentTime;
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      const f0 = high ? 990 : 760, f1 = high ? 760 : 990;
+      o.frequency.setValueAtTime(f0, t2);
+      o.frequency.linearRampToValueAtTime(f1, t2 + 0.42);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(1e-4, t2);
+      g.gain.exponentialRampToValueAtTime(0.085 * Math.max(0.05, vol), t2 + 0.05);
+      g.gain.setValueAtTime(0.085 * Math.max(0.05, vol), t2 + 0.3);
+      g.gain.exponentialRampToValueAtTime(1e-4, t2 + 0.44);
+      const flt = ctx.createBiquadFilter();
+      flt.type = "bandpass";
+      flt.frequency.value = 1050;
+      flt.Q.value = 2.2;
+      o.connect(flt);
+      flt.connect(g);
+      g.connect(this.gainGroups.sfx);
+      o.start(t2);
+      o.stop(t2 + 0.48);
+    }
+    /** Body impact: duller, heavier crunch (pedestrian / side swipe) than a wall hit. */
+    thud(strength = 0.5) {
+      const s = Math.min(1, Math.max(0.1, strength));
+      this._noiseBurst(0.14, 95 + s * 60, 0.6, 0.18 + s * 0.3);
+      this._blip(58, 0.2, "sine", 0.26 * s + 0.08, 34);
+    }
+    /** Short glass-and-metal crunch for a car-to-car crash. */
+    crunch(strength = 0.5) {
+      const s = Math.min(1, Math.max(0.1, strength));
+      this._noiseBurst(0.1, 2600, 1.4, 0.1 + s * 0.22);
+      this._noiseBurst(0.22, 420 + s * 180, 0.7, 0.2 + s * 0.3);
+      this._blip(70, 0.2, "triangle", 0.24 * s + 0.06, 38);
+    }
+    /** Twin-blast electric horn for the police push bar ("pull over"). */
+    policeHorn() {
+      if (!this.ready) return;
+      const ctx = this.ctx, t2 = ctx.currentTime;
+      for (const f of [618, 740]) {
+        const o = ctx.createOscillator();
+        o.type = "square";
+        o.frequency.value = f;
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(1e-4, t2);
+        g.gain.exponentialRampToValueAtTime(0.07, t2 + 0.02);
+        g.gain.setValueAtTime(0.07, t2 + 0.2);
+        g.gain.exponentialRampToValueAtTime(1e-4, t2 + 0.28);
+        const flt = ctx.createBiquadFilter();
+        flt.type = "lowpass";
+        flt.frequency.value = 1500;
+        o.connect(flt);
+        flt.connect(g);
+        g.connect(this.gainGroups.sfx);
+        o.start(t2);
+        o.stop(t2 + 0.32);
+      }
+    }
+    /** Indicator relay tick ("tic … toc") for turn-signal feedback. */
+    blinkerTick(high = false) {
+      this._blip(high ? 1250 : 900, 0.022, "square", 0.035, high ? 880 : 640);
+    }
+    /** Wanted-level stinger (one low–high pair per star). */
+    wanted(level = 1) {
+      for (let i = 0; i < Math.min(3, level); i++) {
+        setTimeout(() => this._blip(330 + i * 70, 0.16, "square", 0.07, 250), i * 150);
+      }
+    }
+    /** Positive chime when the police lose you / after being busted. */
+    cleared() {
+      this._blip(520, 0.14, "sine", 0.12);
+      setTimeout(() => this._blip(780, 0.24, "sine", 0.1), 110);
+    }
+    /** Low-fuel-like warning beep: fault light (damage / wrong way / red light). */
+    warnBeep() {
+      this._blip(300, 0.09, "square", 0.055, 270);
+    }
+    /** Engine knock / metal rattle at heavy damage (called on impact over a threshold). */
+    metalRattle(strength = 0.4) {
+      this._noiseBurst(0.1, 3800, 2, 0.05 + 0.12 * Math.min(1, strength));
+    }
     setPaused(paused) {
       if (!this.ready) return;
       const t2 = this.ctx.currentTime;
@@ -6053,6 +7439,33 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
           ctx.fill();
         }
       }
+      if (state.signals && state.layout) {
+        const L2 = state.layout, N = L2.GRID + 1;
+        for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+          const st = signalAt(i, j, state.signals.t);
+          const x = o(L2.streetC(i)), y = o(L2.streetC(j));
+          ctx.fillStyle = st.ns === "green" ? "#59d46a" : st.ns === "yellow" ? "#ffc03a" : "#e8503a";
+          ctx.beginPath();
+          ctx.arc(x, y, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = st.ew === "green" ? "#59d46a" : st.ew === "yellow" ? "#ffc03a" : "#e8503a";
+          ctx.beginPath();
+          ctx.arc(x + 3.1, y + 3.1, 2.1, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      if (state.police) {
+        const flash = Math.floor(performance.now() / 240) % 2 === 0;
+        for (const u of state.police) {
+          ctx.fillStyle = u.mode === "chase" ? flash ? "#ff4a3a" : "#3a7bff" : "#7fa6e8";
+          ctx.beginPath();
+          ctx.arc(o(u.x), o(u.z), u.mode === "chase" ? 3.6 : 2.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "rgba(0,0,0,.55)";
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
       ctx.fillStyle = "#ecf0f5";
       for (const tr of state.traffic || []) {
         ctx.save();
@@ -6146,6 +7559,19 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       const m = buildCar({ style: trafficStyles[i], color: trafficColors[i], taxi: i === 5 || i === 6, bakeWheels: true });
       renderer.uploadMesh("traffic" + i, m.vertices);
     }
+    const policeM = buildCar({ style: "sedan", color: [0.93, 0.94, 0.96], police: true, bakeWheels: true });
+    renderer.uploadMesh("police", policeM.vertices);
+    renderer.uploadMesh("strobe", buildPoliceStrobeModel().vertices);
+    renderer.uploadMesh("blinkL", buildBlinkerModel(-1).vertices);
+    renderer.uploadMesh("blinkR", buildBlinkerModel(1).vertices);
+    renderer.uploadMesh("signals", new Float32Array(12), null, true);
+    {
+      const gl = renderer.gl, m = renderer.vaos.signals;
+      gl.bindBuffer(gl.ARRAY_BUFFER, m.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12 * 4, gl.DYNAMIC_DRAW);
+      m.cap = SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12 * 4;
+    }
+    const sigLampData = new Float32Array(SIG_VERT_CAP * SIG_VERTS_PER_LAMP * 12);
     const particles = new Particles(700);
     const pVAO = renderer.gl.createVertexArray();
     const pVBO = renderer.gl.createBuffer();
@@ -6162,7 +7588,9 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
     const particleBatch = { vao: pVAO, vbo: pVBO, count: 0 };
     const worldForSim = { hash: world.hash, bound: 880, roadBounds };
     const car = createCarState(layout.spawn.x, layout.spawn.z, layout.spawn.h);
-    const traffic = createTraffic(world.lanes, rngFor("traffic", 7));
+    const signals = createSignals(layout.GRID);
+    const traffic = createTraffic(world.lanes, rngFor("traffic", 7), { layout, signals });
+    const police = createPolice(layout, worldForSim, rngFor("police", 3), { count: POLICE.startUnits, signals });
     const peds = createPedestrians(layout, rngFor("peds", 11), mulberry32(24301));
     const pedTemplates = buildPedTemplates(peds.list);
     const pedBatch = {
@@ -6237,7 +7665,21 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       fpsFrames: 0,
       wrongWayTimer: 0,
       camTagTimer: 0,
-      quality: settings.quality
+      quality: settings.quality,
+      wanted: 0,
+      // current police wanted level 0..5
+      bustedTimer: 0,
+      sirenVol: 0,
+      // nearest chasing unit's volume 0..1
+      sirenHigh: false,
+      sirenPulseT: 0,
+      blinkerTickT: 0,
+      signalWarn: null,
+      // { i, j, color, t } highlighted on the minimap
+      redLightTimer: 0,
+      wrongSideTimer: 0,
+      damageWarnT: 0,
+      wrecksSeen: 0
     };
     const input = {
       up: false,
@@ -6294,6 +7736,12 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       game.started = true;
       game.mode = freeRoam ? "free" : "trial";
       resetCar(car, layout.spawn.x, layout.spawn.z, layout.spawn.h);
+      clearWanted(police.justice);
+      police.units.forEach((u) => {
+        u.mode = "patrol";
+        u.siren = 0;
+      });
+      game.wanted = 0;
       snapCamera(camera, car);
       if (game.mode === "trial") {
         trial.best = bestLap;
@@ -6340,10 +7788,12 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       resumeGame();
     }
     function resetCarToRoad() {
+      const snapped = (car.damage || 0) > 0.02 || car.wrecked;
       const snap = snapToRoad(layout, car.x, car.z);
       resetCar(car, snap.x, snap.z, snap.h);
       snapCamera(camera, car);
-      banner.flash(t(lang, "msgReset"), 1100);
+      banner.flash(snapped ? t(lang, "msgRepaired") : t(lang, "msgReset"), 1200);
+      audio.uiBack();
     }
     $("btn-start").onclick = () => startGame(false);
     $("btn-free").onclick = () => startGame(true);
@@ -6602,6 +8052,14 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         audio.applySettings(settings);
       }
       if (e.code === "KeyH") audio.horn();
+      if (e.code === "KeyQ") {
+        car.blinker = car.blinker === -1 ? 0 : -1;
+        audio.blinkerTick(false);
+      }
+      if (e.code === "KeyE") {
+        car.blinker = car.blinker === 1 ? 0 : 1;
+        audio.blinkerTick(true);
+      }
       if (e.code === "KeyV") {
         settings.light = { noon: "golden", golden: "night", night: "auto", auto: "noon" }[settings.light] || "golden";
         saveSettings(settings);
@@ -6699,6 +8157,25 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         setText("cnum", "\u2014");
         arrowEl.style.transform = "rotate(0deg)";
       }
+      const dmgEl = $("dmgbar");
+      if (dmgEl) dmgEl.style.width = Math.min(100, Math.round(car.damage * 100)) + "%";
+      const sigEl = $("sigdot");
+      if (sigEl && game.signalWarn) {
+        const c = game.signalWarn.color;
+        sigEl.style.color = c === "green" ? "#7fe08a" : c === "yellow" ? "#ffc94a" : "#ff5a45";
+        sigEl.title = t(lang, "lblSignal") + ": " + t(lang, c === "green" ? "sigGreen" : c === "yellow" ? "sigYellow" : "sigRed");
+      } else if (sigEl) {
+        sigEl.style.color = "rgba(255,255,255,.25)";
+      }
+      const wEl = $("wanted");
+      if (wEl) {
+        const showW = game.wanted > 0;
+        wEl.style.display = showW ? "block" : "none";
+        if (showW) {
+          const st = $("stars");
+          if (st) st.innerHTML = "\u2605".repeat(game.wanted) + '<span class="off">' + "\u2605".repeat(Math.max(0, 5 - game.wanted)) + "</span>";
+        }
+      }
       const bestTxt = bestLap === null ? t(lang, "bestNone") : formatTime(bestLap);
       setText("best", t(lang, "lblBest") + " " + bestTxt + " \xB7 " + t(lang, "lblLap") + " " + trial.lapCount);
       setText("lfound", String(lanternState.found));
@@ -6715,7 +8192,10 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         lanterns: lanternState.spots.map((s) => ({ x: s.x, z: s.z, collected: lanternState.collected.has(s.id) })),
         traffic: traffic.cars,
         peds: peds.list,
-        car
+        car,
+        police: police.units,
+        signals,
+        layout
       });
     }
     function onTrailEvent(ev) {
@@ -6750,6 +8230,15 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         }
       }
     }
+    const sessionStats = { crashes: 0, wrecks: 0, damageDone: 0, pedHits: 0, pedInjured: 0, pedKilled: 0, redLights: 0, wrongSide: 0, busts: 0 };
+    let crimeCooldown = 0;
+    function reportCrimeIf(justiceState, kind, x, z) {
+      if (crimeCooldown > 0) return;
+      crimeCooldown = 0.45;
+      reportCrime(justiceState.justice, kind, x, z, game.time);
+      game.wanted = justiceState.justice.level;
+    }
+    window.__SCDStats = () => sessionStats;
     const tmpModel = mat4Identity();
     const tmpId = mat4Identity();
     const tmpBase = mat4Identity();
@@ -6759,6 +8248,7 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
     let accumulator = 0;
     const FIXED = 1 / 120;
     function consumeAndStep(dt) {
+      if (crimeCooldown > 0) crimeCooldown -= dt;
       const throttle = clamp((input.up ? 1 : 0) - (input.down ? 1 : 0) + input.throttleAxis + (input.touch.gas ? 1 : 0) - (input.touch.brake ? 1 : 0), -1, 1);
       const steer = clamp((input.right ? 1 : 0) - (input.left ? 1 : 0) + input.steerAxis + (input.touch.right ? 1 : 0) - (input.touch.left ? 1 : 0), -1, 1);
       const hb = input.handbrake || input.touch.handbrake;
@@ -6786,16 +8276,191 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       }
       const levs = updateLanterns(lanternState, car, dt);
       if (levs.length) onLanternEvents(levs);
+      stepSignals(signals, dt);
       const tevs = stepTraffic(traffic, car, dt);
       for (const e of tevs) {
         if (e.type === "horn") {
           const d = Math.hypot(e.x - car.x, e.z - car.z);
           if (d < 120) audio.trafficHorn(clamp(1 - d / 120, 0.1, 1));
         }
-        if (e.type === "bump") audio.impact(6);
+        if (e.type === "bump") {
+          const rel = e.rel || 0;
+          if (rel > 6) {
+            audio.crunch(Math.min(1, rel / 16));
+            audio.metalRattle(Math.min(1, rel / 20));
+          } else audio.impact(4 + rel);
+          if (rel > 3.2 && e.player > 0) {
+            reportCrimeIf(police, "hitCar", car.x, car.z);
+            sessionStats.crashes++;
+            sessionStats.damageDone += e.player;
+          }
+        }
+        if (e.type === "wreck") {
+          sessionStats.wrecks++;
+          banner.flash(t(lang, "msgWrecked"), 1400);
+          for (let k = 0; k < 14; k++) particles.spawn(
+            e.x + (Math.random() - 0.5) * 2,
+            0.9 + Math.random() * 0.8,
+            e.z + (Math.random() - 0.5) * 2,
+            (Math.random() - 0.5) * 4,
+            1.6 + Math.random() * 2.6,
+            (Math.random() - 0.5) * 4,
+            1.1 + Math.random(),
+            0.8,
+            k % 2 ? [0.22, 0.22, 0.24, 0.8] : [1, 0.55, 0.15, 0.85],
+            1.6
+          );
+        }
       }
-      if (car.impact > 2.5) audio.impact(car.impact);
-      stepPedestrians(peds, car, dt);
+      if (car.impact > 2.5) {
+        const rel = car.impact;
+        if (rel > 6) {
+          audio.crunch(Math.min(1, rel / 16));
+          audio.metalRattle(Math.min(1, rel / 20));
+        } else audio.impact(rel);
+        if (rel > 5) {
+          for (let k = 0; k < 8; k++) particles.spawn(
+            car.x + (Math.random() - 0.5) * 1.6,
+            0.7 + Math.random(),
+            car.z + (Math.random() - 0.5) * 1.6,
+            (Math.random() - 0.5) * 5,
+            1 + Math.random() * 2.5,
+            (Math.random() - 0.5) * 5,
+            0.6 + Math.random() * 0.5,
+            0.35,
+            [1, 0.82, 0.45, 0.9],
+            1.8
+          );
+        }
+      }
+      if (car.wrecked && game.damageWarnT <= 0) {
+        game.damageWarnT = 3;
+        banner.flash(t(lang, "msgWreckedPlayer"), 1600);
+      }
+      if (game.damageWarnT > 0) game.damageWarnT -= dt;
+      police.others = traffic.cars.concat([car]);
+      const pevs = stepPolice(police, car, dt);
+      for (const e of pevs) {
+        if (e.type === "wanted") {
+          game.wanted = e.level;
+          if (e.level > 0) {
+            audio.wanted(e.level);
+            banner.flash(t(lang, "msgWanted") + " " + "\u2605".repeat(e.level), 1500);
+          } else {
+            banner.flash(t(lang, "msgCleared"), 1300);
+            audio.cleared();
+          }
+        } else if (e.type === "busted") {
+          banner.flash(t(lang, "msgBusted"), 1800);
+          audio.policeHorn();
+          sessionStats.busts++;
+          game.bustedTimer = 2.4;
+        } else if (e.type === "bump") {
+          const rel = e.rel || 0;
+          if (rel > 4) {
+            audio.crunch(Math.min(1, rel / 14));
+            audio.metalRattle(0.5);
+          } else audio.thud(0.4);
+        }
+      }
+      game.wanted = police.justice.level;
+      if (game.bustedTimer > 0) {
+        game.bustedTimer -= dt;
+        if (game.bustedTimer <= 0) {
+          resetCarToRoad();
+          game.bustedTimer = 0;
+        }
+      }
+      let sirenVol = 0, sirenHigh = false;
+      for (const u of police.units) {
+        if (u.mode !== "chase" || u.wrecked) continue;
+        const d = Math.hypot(u.x - car.x, u.z - car.z);
+        const v = clamp(1 - d / 150, 0, 1);
+        if (v > sirenVol) {
+          sirenVol = v;
+          sirenHigh = Math.floor(game.time * 2.2) % 2 === 1;
+        }
+      }
+      game.sirenVol = sirenVol;
+      game.sirenHigh = sirenHigh;
+      if (sirenVol > 0.03) {
+        game.sirenPulseT -= dt;
+        if (game.sirenPulseT <= 0) {
+          game.sirenPulseT = 0.42;
+          audio.sirenPulse(sirenVol, sirenHigh);
+        }
+      }
+      const sig = nextSignal(layout, signals, car.x, car.z, car.h, 64);
+      if (sig) {
+        if (game.lastStopLine && game.lastStopLine.i === sig.i && game.lastStopLine.j === sig.j) {
+          const crossed = redLightCrossed(sig, game.lastStopLine.along, car.speed);
+          if (crossed) {
+            reportCrimeIf(police, "redLight", car.x, car.z);
+            banner.flash("\u26A0 " + t(lang, "msgRedLight"), 1200);
+            audio.warnBeep();
+            sessionStats.redLights++;
+          }
+        }
+        game.lastStopLine = { i: sig.i, j: sig.j, along: sig.along, color: sig.color };
+        game.signalWarn = { i: sig.i, j: sig.j, color: sig.color, remaining: sig.remaining, dist: sig.along - sig.stopAt };
+      } else {
+        game.lastStopLine = null;
+        game.signalWarn = null;
+      }
+      if (car.speed > 4 && isWrongSide(layout, car.x, car.z, car.h)) {
+        game.wrongSideTimer += dt;
+        if (game.wrongSideTimer > 1.4) {
+          banner.flash("\u26A0 " + t(lang, "msgWrongSide"), 1e3);
+          audio.warnBeep();
+          reportCrimeIf(police, "wrongSide", car.x, car.z);
+          sessionStats.wrongSide++;
+          game.wrongSideTimer = -3;
+        }
+      } else if (game.wrongSideTimer > 0) {
+        game.wrongSideTimer = Math.max(0, game.wrongSideTimer - dt);
+      }
+      const pedEvs = stepPedestrians(peds, car, dt, { cars: traffic.cars.concat(police.units.map((u) => ({ x: u.x, z: u.z, h: u.h, vx: u.vx, vz: u.vz, speed: u.speed, radius: 1.6 }))) });
+      for (const e of pedEvs) {
+        if (e.type === "hit") {
+          const byPlayer = e.by === car;
+          audio.thud(clamp(e.speed / 14, 0.3, 1));
+          if (byPlayer) {
+            for (let k = 0; k < 8; k++) particles.spawn(
+              e.x,
+              0.5 + Math.random() * 0.4,
+              e.z,
+              (Math.random() - 0.5) * 3,
+              1 + Math.random() * 2,
+              (Math.random() - 0.5) * 3,
+              0.6 + Math.random() * 0.5,
+              0.28,
+              [0.75, 0.08, 0.06, 0.8],
+              1.2
+            );
+            sessionStats.pedHits++;
+            audio.metalRattle(0.3);
+            car.vx *= 0.9;
+            car.vz *= 0.9;
+          }
+        } else if (e.type === "injured") {
+          if (e.by === car) {
+            reportCrimeIf(police, "hitPedInjured", e.x, e.z);
+            banner.flash(t(lang, "msgPedInjured"), 1300);
+            sessionStats.pedInjured++;
+          } else {
+            sessionStats.pedInjuredOther = (sessionStats.pedInjuredOther || 0) + 1;
+          }
+        } else if (e.type === "dead") {
+          if (e.by === car) {
+            reportCrimeIf(police, "hitPedKilled", e.x, e.z);
+            banner.flash(t(lang, "msgPedKilled"), 1700);
+            audio.crunch(0.5);
+            sessionStats.pedKilled++;
+          } else {
+            sessionStats.pedKilledOther = (sessionStats.pedKilledOther || 0) + 1;
+          }
+        }
+      }
       if (car.offroad && car.speed > 4 && Math.random() < 0.7) {
         const back = headingVec(car.h);
         particles.spawn(car.x - back.x * 2, 0.25, car.z - back.z * 2, (Math.random() - 0.5) * 2 - back.x * 2, 0.8 + Math.random(), (Math.random() - 0.5) * 2 - back.z * 2, 0.9, 0.8, [0.82, 0.72, 0.55, 0.5], 1.2);
@@ -6817,6 +8482,66 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
           );
         }
       }
+      const smokeFor = (sx, sz, dmg, wrecked, scale) => {
+        if (!smokes(dmg, wrecked)) return;
+        if (Math.random() > (wrecked ? 0.95 : 0.35)) return;
+        particles.spawn(
+          sx + (Math.random() - 0.5) * 0.5,
+          1 + Math.random() * 0.3,
+          sz + (Math.random() - 0.5) * 0.5,
+          (Math.random() - 0.5) * 1.2,
+          1.4 + Math.random() * 1.6,
+          (Math.random() - 0.5) * 1.2,
+          1 + Math.random() * 0.8,
+          (wrecked ? 0.9 : 0.55) * scale,
+          wrecked ? [0.16, 0.15, 0.15, 0.8] : [0.42, 0.42, 0.44, 0.5],
+          2.2
+        );
+        if (wrecked && Math.random() < 0.6) {
+          particles.spawn(
+            sx + (Math.random() - 0.5) * 0.4,
+            1.15,
+            sz + (Math.random() - 0.5) * 0.4,
+            (Math.random() - 0.5) * 0.8,
+            1.8 + Math.random() * 1.6,
+            (Math.random() - 0.5) * 0.8,
+            0.45 + Math.random() * 0.3,
+            0.5,
+            [1, 0.55, 0.12, 0.95],
+            1.6
+          );
+        }
+      };
+      smokeFor(car.x, car.z, car.damage, car.wrecked, 1);
+      for (const c of traffic.cars) smokeFor(c.x, c.z, c.damage, c.wrecked, 1);
+      for (const u of police.units) smokeFor(u.x, u.z, u.damage, u.wrecked, 1);
+      if (game.sirenVol > 0.2 && Math.random() < 0.6) {
+        for (const u of police.units) {
+          if (u.mode !== "chase" || u.wrecked) continue;
+          const dd = Math.hypot(u.x - car.x, u.z - car.z);
+          if (dd > 46) continue;
+          const hi = Math.floor(game.time * 2.6) % 2 === 0;
+          particles.spawn(
+            u.x + (Math.random() - 0.5) * 1.6,
+            1.75,
+            u.z + (Math.random() - 0.5) * 1.6,
+            (Math.random() - 0.5) * 1.2,
+            0.8 + Math.random(),
+            (Math.random() - 0.5) * 1.2,
+            0.35,
+            0.7,
+            hi ? [1, 0.18, 0.12, 0.75] : [0.16, 0.38, 1, 0.75],
+            1.2
+          );
+        }
+      }
+      if (car.blinker) {
+        game.blinkerTickT -= dt;
+        if (game.blinkerTickT <= 0) {
+          game.blinkerTickT = 0.38;
+          audio.blinkerTick(car.blinker > 0);
+        }
+      } else game.blinkerTickT = 0;
       particles.step(dt);
     }
     function render(now, dt) {
@@ -6829,6 +8554,9 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       su.push({ name: "player", model: mat4FromYaw(new Float32Array(16), car.x, 0, car.z, car.h) });
       for (const c of traffic.cars) {
         su.push({ name: "traffic" + c.meshIdx, model: mat4FromYaw(new Float32Array(16), c.x, 0, c.z, c.h) });
+      }
+      for (const u of police.units) {
+        su.push({ name: "police", model: mat4FromYaw(new Float32Array(16), u.x, 0, u.z, u.h) });
       }
       pedCam.eye[0] = camView.eye[0];
       pedCam.eye[1] = camView.eye[1];
@@ -6858,8 +8586,19 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
       });
       renderer.drawSky(renderer._env, game.time);
       renderer.drawWorld();
+      {
+        const nLamp = buildSignalLamps(sigLampData, layout, signals, camView.eye, 170);
+        if (nLamp > 0) {
+          renderer.updateMesh("signals", sigLampData.subarray(0, nLamp * 12));
+          renderer.drawMesh("signals", tmpId, {});
+        }
+      }
       for (const c of traffic.cars) {
         mat4FromYaw(tmpModel, c.x, 0.045, c.z, c.h);
+        renderer.drawMesh("blob", tmpModel, { blend: true });
+      }
+      for (const u of police.units) {
+        mat4FromYaw(tmpModel, u.x, 0.045, u.z, u.h);
         renderer.drawMesh("blob", tmpModel, { blend: true });
       }
       mat4FromYaw(tmpModel, car.x, 0.045, car.z, car.h);
@@ -6888,7 +8627,11 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         renderer.drawMesh("lantern", tmpModel, { tint: [1.2, 1, 0.55], emissive: 1.1 + 0.35 * Math.sin(now / 250 + s.id) });
       }
       mat4FromYaw(tmpBase, car.x, 0, car.z, car.h);
-      if (camera.mode % 4 !== 3) renderer.drawMesh("player", tmpBase, {});
+      const playerTint = damageTint(car.damage);
+      if (camera.mode % 4 !== 3) renderer.drawMesh("player", tmpBase, car.damage > 0.02 ? { tint: playerTint } : {});
+      if (car.blinker !== 0 && Math.floor(game.time * 2.6) % 2 === 0) {
+        renderer.drawMesh(car.blinker > 0 ? "blinkR" : "blinkL", tmpBase, {});
+      }
       for (const w of playerModel.wheels) {
         const steer = w.z < 0 ? car.steer * CAR.steerMax : 0;
         mat4Translate(tmpPart, w.x, w.y, w.z);
@@ -6903,9 +8646,17 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
         }
         renderer.drawMesh("wheel", tmpWheel, {});
       }
+      const blinkOn = Math.floor(game.time * 2.6) % 2 === 0;
       for (const c of traffic.cars) {
         mat4FromYaw(tmpModel, c.x, 0, c.z, c.h);
-        renderer.drawMesh("traffic" + c.meshIdx, tmpModel, {});
+        renderer.drawMesh("traffic" + c.meshIdx, tmpModel, c.damage > 0.02 ? { tint: damageTint(c.damage) } : {});
+        if (c.blinker !== 0 && blinkOn) renderer.drawMesh(c.blinker > 0 ? "blinkR" : "blinkL", tmpModel, {});
+      }
+      for (const u of police.units) {
+        mat4FromYaw(tmpModel, u.x, 0, u.z, u.h);
+        renderer.drawMesh("police", tmpModel, u.damage > 0.02 ? { tint: damageTint(u.damage) } : {});
+        if (u.mode === "chase") renderer.drawMesh("strobe", tmpModel, {});
+        else if (u.blinker !== 0 && blinkOn) renderer.drawMesh("blinkR", tmpModel, {});
       }
       const pedN = pedDrawn;
       if (pedN > 0) {
@@ -6964,7 +8715,38 @@ void main() { frag = vec4(gl_FragCoord.z, 0.0, 0.0, 1.0); }`;
     last = performance.now();
     requestAnimationFrame(frame);
     audio.applySettings(settings);
-    window.__SCD = { game, car, trial, camera, env, settings, layout, world, renderer, traffic, peds, pedBatch, playerModel, lanternState, input, startGame, toggleMode, resetCarToRoad, snapToRoad };
+    window.__SCD = {
+      game,
+      car,
+      trial,
+      camera,
+      env,
+      settings,
+      layout,
+      world,
+      renderer,
+      traffic,
+      peds,
+      pedBatch,
+      playerModel,
+      lanternState,
+      input,
+      startGame,
+      toggleMode,
+      resetCarToRoad,
+      snapToRoad,
+      signals,
+      police,
+      sessionStats,
+      stepSignals,
+      signalAt,
+      nextSignal,
+      reportCrime,
+      clearWanted,
+      spawnUnitNear,
+      applyDamage,
+      damageStage
+    };
   }
 })();
 

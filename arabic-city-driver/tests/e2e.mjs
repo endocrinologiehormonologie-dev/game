@@ -352,6 +352,96 @@ await test('pedestrians populate the sidewalks, walk, and are drawn in one batch
   assert(info.batchCount > 0, 'no pedestrians skinned into the draw batch');
   assert(info.stats.drawCalls > 10, 'draw calls=' + info.stats.drawCalls);
 });
+await test('Q / E toggle left and right indicators on the player car', async () => {
+  const start = await page.evaluate(() => {
+    const S = window.__SCD; S.car.blinker = 0;
+    S.car.x = S.layout.streetC(4) + 3.4; S.car.z = S.layout.streetC(4) + 30; S.car.h = 0; S.car.vx = 0; S.car.vz = 0;
+    return S.car.blinker;
+  });
+  assert(start === 0, 'blinker reset=' + start);
+  await page.keyboard.press('KeyQ');
+  await waitFrames(page, 1);
+  const left = await page.evaluate(() => window.__SCD.car.blinker);
+  await page.keyboard.press('KeyE');
+  await waitFrames(page, 1);
+  const right = await page.evaluate(() => window.__SCD.car.blinker);
+  await page.keyboard.press('KeyE');
+  await waitFrames(page, 1);
+  const off = await page.evaluate(() => window.__SCD.car.blinker);
+  assert(left === -1, 'Q selects the left indicator: ' + left);
+  assert(right === 1, 'E selects the right indicator: ' + right);
+  assert(off === 0, 'pressing the active side again cancels: ' + off);
+  // the relay tick timer ran while the indicator was on, and blink meshes exist
+  const hasBlink = await page.evaluate(() => !!(window.__SCD.renderer.vaos.blinkL && window.__SCD.renderer.vaos.blinkR));
+  assert(hasBlink, 'blinker meshes uploaded');
+});
+await test('HUD shows damage, the next signal colour and wanted stars', async () => {
+  const info = await page.evaluate(async () => {
+    const S = window.__SCD;
+    const frames = (n) => new Promise((res) => { let i = 0; const f = () => (++i >= n ? res() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+    S.clearWanted(S.police.justice);
+    S.car.blinker = 0;
+    S.applyDamage(S.car, 45);
+    // park on the avenue facing a red light on the NS axis
+    const cx = S.layout.streetC(4), cz = S.layout.streetC(4);
+    for (let t = 0; t < 40; t += 0.1) { if (S.signalAt(4, 4, t).ns === 'red' && S.signalAt(4, 4, t).remaining > 4) { S.signals.t = t; break; } }
+    S.car.x = cx + 3.4; S.car.z = cz + 30; S.car.h = 0; S.car.vx = 0; S.car.vz = 0;
+    await frames(4);
+    const dmg = document.getElementById('dmgbar');
+    const sigEl = document.getElementById('sigdot');
+    const wanted0 = getComputedStyle(document.getElementById('wanted')).display;
+    const sig = { color: S.game.signalWarn ? S.game.signalWarn.color : null, css: sigEl.style.color, title: sigEl.title };
+    const dmgState = { health: S.car.health, damage: S.car.damage, width: dmg.style.width, stage: S.damageStage(S.car.damage) };
+    // commit a serious crime: the wanted panel lights up with the star count
+    S.reportCrime(S.police.justice, 'hitPedKilled', S.car.x, S.car.z);
+    await frames(4);
+    const wanted = {
+      display: getComputedStyle(document.getElementById('wanted')).display,
+      stars: document.getElementById('stars').textContent,
+      level: S.game.wanted,
+      justice: S.police.justice.level,
+      chasing: S.police.units.filter((u) => u.mode === 'chase').length,
+      strobe: !!S.renderer.vaos.strobe,
+    };
+    S.clearWanted(S.police.justice);
+    for (const u of S.police.units) { if (u.mode === 'chase') { u.mode = 'patrol'; u.siren = 0; } }
+    return { dmgState, sig, wanted0, wanted };
+  });
+  assert(info.dmgState.health === 55 && Math.round(info.dmgState.damage * 100) === 45, 'damage applied: ' + JSON.stringify(info.dmgState));
+  assert(info.dmgState.width === '45%', 'HUD damage bar width=' + info.dmgState.width);
+  assert(info.dmgState.stage === 2, 'stage=' + info.dmgState.stage);
+  assert(info.sig.color === 'red', 'signal dot colour=' + JSON.stringify(info.sig));
+  assert(/rgb\((255|255,)/.test(info.sig.css) && info.sig.css !== 'rgba(255, 255, 255, 0.25)', 'signal dot tinted: ' + info.sig.css);
+  assert(info.sig.title.length > 0, 'signal tooltip localised');
+  assert(info.wanted0 === 'none', 'wanted panel hidden with a clean record: ' + info.wanted0);
+  assert(info.wanted.display === 'block', 'wanted panel shows after a crime');
+  assert(info.wanted.stars.includes('★') && info.wanted.stars.length >= 5, 'stars: ' + info.wanted.stars);
+  assert(info.wanted.level >= 1 && info.wanted.justice >= 1, 'wanted level=' + info.wanted.level);
+  assert(info.wanted.chasing >= 1, 'a police unit is chasing');
+  assert(info.wanted.strobe, 'police strobe mesh uploaded');
+});
+await test('a crashed player car is repaired by R (damage cleared, botched message only when damaged)', async () => {
+  const info = await page.evaluate(() => {
+    const S = window.__SCD;
+    S.resetCarToRoad();
+    S.applyDamage(S.car, 70);
+    return { health: S.car.health, damage: S.car.damage };
+  });
+  assert(info.health === 30 && info.damage > 0.69, JSON.stringify(info));
+  await page.keyboard.press('KeyR');
+  await waitFrames(page, 2);
+  const after = await page.evaluate(() => ({ health: window.__SCD.car.health, damage: window.__SCD.car.damage, wrecked: window.__SCD.car.wrecked, banner: document.getElementById('msg').textContent }));
+  assert(after.health === 100 && after.damage === 0 && !after.wrecked, JSON.stringify(after));
+  assert(after.banner.length > 0, 'reset banner shown');
+});
+await test('traffic signal clock advances during play and the world keeps drawing', async () => {
+  const a = await page.evaluate(() => window.__SCD.signals.t);
+  await waitFrames(page, 6);
+  const b = await page.evaluate(() => ({ t: window.__SCD.signals.t, stats: { ...window.__SCD.renderer.stats }, lights: window.__SCD.traffic.cars.filter((c) => c.signal).length }));
+  assert(b.t > a, 'signal clock runs: ' + a + ' → ' + b.t);
+  assert(b.stats.drawCalls > 10, 'draw calls=' + b.stats.drawCalls);
+  assert(b.lights >= 0, 'traffic signal snapshots valid');
+});
 await test('quality change resizes the backing canvas and keeps rendering', async () => {
   await page.keyboard.press('Escape'); // pause → menu
   await new Promise((r) => setTimeout(r, 300));

@@ -1014,26 +1014,22 @@ function lampAt(mb, x, z, yaw, pole, head) {
 }
 
 /** Traffic signals at every other intersection (3-light head on a post). */
+export const SIGNAL_POLE_D = 1.2;   // pole offset beyond the kerb line (ROAD/2 + this)
+
+// Signal poles on all four corners of every intersection. The lamp faces are
+// drawn dynamically (see render/models.js buildSignalLampMesh) so they can
+// show the live red/amber/green state.
 function trafficSignals(mb, L, colliders) {
   const { GRID, ROAD } = L;
-  const W = ROAD / 2;
+  const D = ROAD / 2 + SIGNAL_POLE_D;
   for (let i = 0; i <= GRID; i++) for (let j = 0; j <= GRID; j++) {
-    if ((i + j) % 2 !== 0) continue;
     const cx = L.streetC(i), cz = L.streetC(j);
-    for (const [sx, sz] of [[1, 1], [-1, -1]]) {
-      const px = cx + sx * (W + 1.2), pz = cz + sz * (W + 1.2);
-      cylObj(mb, px, 0, pz, 0.09, 0.075, 4.6, PAL.metalDark, MAT_METAL, 5, 3);
-      abox(mb, px, 3.4, pz, 0.42, 1.24, 0.42, [0.12, 0.13, 0.14], MAT_METAL);
-      // three lenses facing the approach
-      const lx = px + sx * 0.23, lz = pz + sz * 0.23;
-      const lens = (y, col, emissive) => {
-        if (emissive) abox(mb, lx, y, lz, 0.18, 0.22, 0.18, col, MAT_EMISSIVE);
-        else abox(mb, lx, y, lz, 0.18, 0.22, 0.18, col, MAT_METAL);
-      };
-      lens(4.36, [1.0, 0.16, 0.10], true);
-      lens(4.02, [0.15, 0.12, 0.05], false);
-      lens(3.68, [0.10, 0.5, 0.22], true);
-      addBoxCollider(colliders, px, pz, 0.2, 0.2, 0, 4.6);
+    for (const [sx, sz] of [[1, -1], [-1, 1], [1, 1], [-1, -1]]) {
+      const px = cx + sx * D, pz = cz + sz * D;
+      // slim 4-sided pole + compact housing; the 3 lenses are drawn dynamically
+      cylObj(mb, px, 0, pz, 0.085, 0.075, 4.72, PAL.metalDark, MAT_METAL, 4, 5);
+      abox(mb, px, 3.4, pz, 0.44, 1.30, 0.44, [0.10, 0.11, 0.125], MAT_METAL);
+      addBoxCollider(colliders, px, pz, 0.2, 0.2, 0, 4.8);
     }
   }
 }

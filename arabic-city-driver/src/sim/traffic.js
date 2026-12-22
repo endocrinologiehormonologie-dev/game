@@ -1,10 +1,14 @@
 // Sahra City Driver — ambient traffic on closed road loops (pure simulation).
-// Cars follow the right-hand lane of each loop, slow down when the player or
-// another car is close ahead, and gently yield (with a horn) when blocked.
+// Cars follow the right-hand lane of each loop, obey the traffic lights at the
+// intersections they cross (stop on red, clear the box, right-turn on red after
+// a full stop), slow down when the player or another car is close ahead, use
+// their indicators before a corner, and take real damage in crashes.
 
 import { headingVec, clamp } from '../core/math.js';
+import { nextSignal, approachSpeed, canEnterJunction, SIGNAL } from './signals.js';
+import { initDamage, applyDamage, crashDamage, DAMAGE } from './damage.js';
 
-export function createTraffic(lanes, seedRng) {
+export function createTraffic(lanes, seedRng, opts = {}) {
   const cars = [];
   let meshIdx = 0;
   const PALETTES = [
@@ -23,20 +27,32 @@ export function createTraffic(lanes, seedRng) {
       total += len;
     }
     // number of cars proportional to loop size
-    const count = li === 0 ? 12 : li === 1 ? 7 : li === 2 ? 8 : 10;
+    const count = li === 0 ? 12 : li === 1 ? 7 : li === 2 ? 8 : li === 3 ? 10 : (lane.count || 6);
     for (let k = 0; k < count; k++) {
       const s = (k / count) * total + (seedRng() - 0.5) * 18;
-      cars.push({
+      const car = {
         lane: li, segs, total, s: ((s % total) + total) % total,
         speed: 7 + seedRng() * 4, targetSpeed: lane.speed * (0.7 + seedRng() * 0.45),
         x: 0, z: 0, h: 0, vx: 0, vz: 0,
         color: PALETTES[meshIdx % PALETTES.length],
         meshIdx: meshIdx++ % 8,
         horn: 0, stopped: 0,
-      });
+        blinker: 0,             // 0 none, +1 right indicator (all loop corners are right turns)
+        signal: null,           // last signal state seen (colour + remaining)
+        segIdx: 0, toCorner: total,
+        health: DAMAGE.maxHealth, damage: 0, wrecked: false,
+        crash: 0,
+      };
+      initDamage(car);
+      cars.push(car);
     }
   });
-  const state = { cars, meshes: 8 };
+  const state = {
+    cars, meshes: 8,
+    layout: opts.layout || null,        // world layout (streets) — enables traffic lights
+    signals: opts.signals || null,      // signal clock — enables traffic lights
+    wrecks: 0,
+  };
   for (const c of cars) placeOnLane(c);
   return state;
 }
@@ -45,25 +61,31 @@ function placeOnLane(c) {
   const s = c.s;
   let seg = c.segs[c.segs.length - 1];
   for (let i = 0; i < c.segs.length; i++) {
-    if (s >= c.segs[i].cum && s < c.segs[i].cum + c.segs[i].len) { seg = c.segs[i]; break; }
+    if (s >= c.segs[i].cum && s < c.segs[i].cum + c.segs[i].len) { seg = c.segs[i]; c.segIdx = i; break; }
   }
   const t = seg.len > 0 ? (s - seg.cum) / seg.len : 0;
   c.x = seg.a[0] + (seg.b[0] - seg.a[0]) * t;
   c.z = seg.a[1] + (seg.b[1] - seg.a[1]) * t;
+  c.toCorner = seg.len * (1 - t);
   const dx = seg.b[0] - seg.a[0], dz = seg.b[1] - seg.a[1];
   c.h = Math.atan2(dx, -dz);
   return c;
 }
 
 /**
- * Advance traffic by dt. Returns events [{type:'horn', x, z}].
+ * Advance traffic by dt. Returns events:
+ *   {type:'horn', x, z}           blocked by the player / another car
+ *   {type:'bump', x, z, rel, player, other}  car ↔ player contact (player/other = damage dealt)
+ *   {type:'wreck', x, z, car}     a traffic car was wrecked
  */
 export function stepTraffic(state, playerCar, dt) {
   const events = [];
   const cars = state.cars;
+  const L = state.layout, signals = state.signals;
 
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
+    if (c.wrecked) { c.speed = 0; c.vx = 0; c.vz = 0; c.blinker = (Math.floor(state.t || 0) % 2) ? 1 : -1; continue; }
     const fwd = headingVec(c.h);
     // Look ahead: is the player or another car blocking the lane?
     let target = c.targetSpeed;
@@ -77,7 +99,10 @@ export function stepTraffic(state, playerCar, dt) {
       return false;
     };
     let blocked = false;
-    if (playerCar && checkObstacle(playerCar.x, playerCar.z, 2.2)) blocked = true;
+    if (playerCar) {
+      if (checkObstacle(playerCar.x, playerCar.z, 2.2)) blocked = true;
+      // a wrecked / stopped player car is an obstacle too (not a reason to honk)
+    }
     if (!blocked) {
       for (let j = 0; j < cars.length; j++) {
         if (j === i) continue;
@@ -89,11 +114,41 @@ export function stepTraffic(state, playerCar, dt) {
         if (checkObstacle(o.x, o.z, 2.1)) { blocked = true; break; }
       }
     }
-    if (blocked) {
+
+    // ---- traffic lights: stop at red / amber, go on green, creep inside the box
+    let sig = null, sigHold = false;
+    if (L && signals) {
+      sig = nextSignal(L, signals, c.x, c.z, c.h, 64);
+      if (sig) {
+        c.signal = { i: sig.i, j: sig.j, color: sig.color, remaining: sig.remaining };
+        // indicator: right blinker before a corner (all lane corners turn right)
+        c.blinker = c.toCorner < 26 ? 1 : 0;
+        const dist = sig.along - sig.stopAt;
+        if (dist > -2 && dist < 46) {
+          target = Math.min(target, approachSpeed(L, signals, { x: c.x, z: c.z, h: c.h, speed: c.speed, blinker: c.blinker }, target));
+          const decision = canEnterJunction(L, signals, { x: c.x, z: c.z, h: c.h, speed: c.speed, blinker: c.blinker }, []);
+          if (!decision.go && dist > -SIGNAL.boxHalf) {
+            // hold the stop line: exact positional clamp once creeping close
+            if (dist < 1.9) { sigHold = true; }
+          }
+        }
+      } else {
+        c.signal = null;
+        c.blinker = 0;
+      }
+    }
+
+    if (sigHold) {
+      target = 0;
+      // pin the car just before the stop line so it never creeps over on red
+      c.speed = 0;
+    } else if (blocked) {
       target = 0;
       if (c.speed < 0.5) {
         c.stopped += dt;
-        if (c.stopped > 1.6 && c.horn <= 0) {
+        // do not honk at a red light queue — only at real blockers
+        const atRed = sig && sig.color !== 'green' && sig.along - sig.stopAt < 30;
+        if (!atRed && c.stopped > 1.6 && c.horn <= 0) {
           c.horn = 2.2;
           events.push({ type: 'horn', x: c.x, z: c.z });
         }
@@ -146,11 +201,13 @@ export function stepTraffic(state, playerCar, dt) {
     const fwd2 = headingVec(c.h);
     c.vx = fwd2.x * c.speed; c.vz = fwd2.z * c.speed;
   }
+  state.t = (state.t || 0) + dt;
 
-  // traffic ↔ player collision (soft circle push)
+  // traffic ↔ player collision (soft circle push + real damage from the closing speed)
   const ev2 = events;
   if (playerCar) {
     for (const c of cars) {
+      if (c.wrecked) continue;
       const dx = playerCar.x - c.x, dz = playerCar.z - c.z;
       const d = Math.hypot(dx, dz);
       const minD = 3.3;
@@ -160,11 +217,23 @@ export function stepTraffic(state, playerCar, dt) {
         const push = minD - d;
         playerCar.x += nx * push * 0.75; playerCar.z += nz * push * 0.75;
         c.x -= nx * push * 0.25; c.z -= nz * push * 0.25;
+        // closing speed along the contact normal (positive = coming together)
+        const pvx = playerCar.vx || 0, pvz = playerCar.vz || 0;
+        const rel = Math.max(0, (pvx - (c.vx || 0)) * nx + (pvz - (c.vz || 0)) * nz);
         playerCar.vx = playerCar.vx * 0.55 + nx * 3.5;
         playerCar.vz = playerCar.vz * 0.55 + nz * 3.5;
         c.speed *= 0.5;
-        playerCar.impact = Math.max(playerCar.impact || 0, 2);
-        ev2.push({ type: 'bump', x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2 });
+        playerCar.impact = Math.max(playerCar.impact || 0, 2 + rel * 0.35);
+        if (rel > 3.2) {
+          const dmgPlayer = applyDamage(playerCar, crashDamage(rel));
+          const dmgOther = applyDamage(c, crashDamage(rel));
+          if (dmgPlayer > 0) playerCar.crash = (playerCar.crash || 0) + dmgPlayer;
+          if (dmgOther > 0) c.crash = (c.crash || 0) + dmgOther;
+          ev2.push({ type: 'bump', x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2, rel, player: dmgPlayer, other: dmgOther });
+          if (c.wrecked) { state.wrecks = (state.wrecks || 0) + 1; ev2.push({ type: 'wreck', x: c.x, z: c.z, car: c }); }
+        } else {
+          ev2.push({ type: 'bump', x: (playerCar.x + c.x) / 2, z: (playerCar.z + c.z) / 2, rel, player: 0, other: 0 });
+        }
       }
     }
   }

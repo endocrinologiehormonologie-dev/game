@@ -29,7 +29,8 @@ python3 -m http.server 8000 --directory arabic-city-driver
 | A / D or ← / → | Steer |
 | Space | Handbrake (drift) |
 | C | Camera: chase / hood / high orbit / bumper |
-| R | Reset car to the nearest road |
+| R | Reset car to the nearest road (repairs the car) |
+| Q / E | Left / right indicator |
 | T | Time trial ⇄ free roam |
 | H | Horn |
 | M | Mute |
@@ -66,13 +67,36 @@ devices (can be forced in Settings).
 - **Arcade physics** — 120 Hz fixed-step bicycle model: speed-faded steering,
   lateral grip, handbrake drift, collisions against ~1,150 colliders via a spatial
   hash, off-road grip loss, and AI traffic that yields, brakes and honks.
+- **Traffic lights & driving rules** — all 100 intersections run a staggered
+  two-phase signal (green / amber / all-red, 38.8 s cycle, green wave along the
+  avenues) with live lamp faces drawn in one dynamic batch. The 37 AI cars
+  time their approach, hold the stop line on red and amber, indicate before
+  corners, queue behind each other and never run a red; right turn on red is
+  allowed only after a full stop with the indicator on.
+- **Car damage** — impacts add damage by closing speed. Five stages darken the
+  paint, cut engine power and top speed, add engine smoke, and finally wreck
+  the car (dead engine, black smoke and flame). Wall hits, traffic and police
+  collisions all count; a damage bar sits in the speed panel.
+- **Police & wanted level** — patrol cars in white/navy livery with POLICE
+  door lettering, a blue flank stripe, push bar and roof light bar follow
+  road-graph routes and stop at the lights. Running reds, driving on the wrong
+  side, crashing into cars or hurting pedestrians raises a 1–5 star wanted
+  level (it cools down while you behave). Chasers switch on a red/blue strobe
+  bar and a distance-weighted two-tone siren; pinned while stationary for
+  1.6 s → BUSTED, the car is impounded back onto the road. `Q` / `E` toggle
+  your indicators, and every blinking car shows pulsing amber lamps.
+- **Pedestrian injuries & deaths** — walkers caught by a car are knocked down
+  along its motion: a slow hit injures them (they lie flat, then get up with a
+  limp and recover), a fast hit kills them (lying pose, blood particles, body
+  replaced by a fresh pedestrian after 14 s). Traffic and police cars can hit
+  them too.
 - **FADI taxi** — you drive a yellow cab with a glowing "FADI" roof sign and the
   name lettered on both doors and the tailgate (procedural block letters, no
   fonts or textures).
 - **Pedestrian NPCs** — 150+ walkers (in thobes, abayas, casual clothes and as
   children) stroll the sidewalks block by block, pause, use the painted zebra
-  crossings to hop to neighbouring blocks, and dodge/hurry when your car comes
-  close. Each body is a rigged 786-vertex low-poly human with a CGI walk cycle
+  crossings to hop to neighbouring blocks, dodge/hurry when your car comes
+  close, and can be knocked down, injured or killed by any car. Each body is a rigged 786-vertex low-poly human with a CGI walk cycle
   (swinging arms and legs, knee/ankle bend, torso twist and lean, robe sway)
   posed on the CPU; the 48 nearest are packed into one dynamic vertex buffer
   and drawn in a single call, casting real sun shadows and soft contact blobs.
@@ -84,7 +108,10 @@ devices (can be forced in Settings).
   (volumes, quality, time of day, camera, language, FPS counter, touch), pause
   menu, loading screen, WebGL-fallback and context-loss screens.
 - **Synthesised audio** — WebAudio engine with fake gear shifts, tyre noise,
-  skid squeal, impacts, horn, checkpoint chimes, ambient wind. No audio files.
+  skid squeal, impacts, horn, checkpoint chimes, ambient wind — plus a
+  two-tone police siren, push-bar horn, indicator relay tick, body thud,
+  glass-and-metal crunch, metal rattle, wanted stinger, cleared chime and
+  fault warning beep. No audio files.
 - **Progressive font** — uses the repository's OFL Exo 2 variable font when the
   page is served from the repo root (falls back to system fonts when opened as
   a single file elsewhere).
@@ -100,12 +127,14 @@ arabic-city-driver/
 │   ├── main.js           ← game loop, state machine, input, glue
 │   ├── core/             ← math, rng, i18n, storage, audio (pure, tested)
 │   ├── world/            ← layout, city generator, skyline field (pure, tested)
-│   ├── sim/              ← car physics, time trial, traffic, pedestrians, camera (pure, tested)
-│   ├── render/           ← shaders, renderer, mesh builder, models, ped_mesh, env
+│   ├── sim/              ← car physics, time trial, traffic, pedestrians, camera,
+│   │                        signals, damage, police (pure, tested)
+│   ├── render/           ← shaders, renderer, mesh builder, models, ped_mesh,
+│   │                        signal_mesh, env
 │   └── ui/hud.js         ← HUD, minimap, banner
 └── tests/
-    ├── run_tests.mjs     ← 67 pure-logic tests (Node, no browser)
-    └── e2e.mjs           ← 20 end-to-end checks in headless Chromium (optional)
+    ├── run_tests.mjs     ← 85 pure-logic tests (Node, no browser)
+    └── e2e.mjs           ← 24 end-to-end checks in headless Chromium (optional)
 ```
 
 ## Build & test
@@ -120,8 +149,9 @@ npm run test:e2e     # headless-Chromium e2e (needs CHROME_BIN; skipped if absen
 
 `npm test` only needs Node 18+ — no packages. The e2e suite drives the real
 bundled game (boots WebGL 2, clicks DRIVE, steers, passes a checkpoint,
-completes a lap, collects a lantern, switches language and quality, checks for
-zero console errors) and **skips with exit code 0** when no Chromium binary is
+completes a lap, collects a lantern, works the indicators, checks the damage /
+signal / wanted HUD, resets a damaged car with R, switches language and
+quality, checks for zero console errors) and **skips with exit code 0** when no Chromium binary is
 available; set `CHROME_BIN` to run it:
 
 ```bash
@@ -138,12 +168,21 @@ CHROME_BIN=/usr/bin/chromium node tests/e2e.mjs
   `6` stone, `7` sand, `8` foliage, `9` metal, `10` shop glass, `11` water,
   `12` contact-shadow blob). Materials 5..11 store `(AO, seed)` in the uv
   channel; detail is procedural in the shader, so no textures are loaded.
+  Materials `13` / `14` / `15` are the dynamic lamps (amber indicator, red
+  police strobe, blue police strobe).
 - **Ground**: a 10 m sand grid with holes cut around every collider — roads are
   drawn above it without z-fighting at grazing angles.
+- **Traffic signals**: `sim/signals.js` is the pure clock and rule set
+  (`signalAt`, `nextSignal`, `canEnterJunction`, `approachSpeed`,
+  `redLightCrossed`, `isWrongSide`); `render/signal_mesh.js` streams the lit
+  lens quads for junctions near the camera into the dynamic `signals` mesh
+  (cap 128 lamps). `sim/police.js` owns the justice state and the patrol/chase
+  units; `sim/damage.js` owns health, stages, tints and smoke thresholds.
 - **Pedestrians**: `sim/pedestrians.js` keeps the pure walking simulation
-  (ring arc-length + crosswalk mode + car dodge); `render/ped_mesh.js` builds
-  one rest-pose template per look and poses rigid parts with 3×3 rotations
-  into a `Float32Array` each frame. The batch is uploaded with
+  (ring arc-length + crosswalk mode + car dodge + knockdown / injury / death);
+  `render/ped_mesh.js` builds one rest-pose template per look and poses rigid
+  parts with 3×3 rotations into a `Float32Array` each frame (plus a lying
+  `fall` pose). The batch is uploaded with
   `renderer.updateMesh('peds', …)` and drawn with `drawMesh('peds', identity,
   { first, count })`; the shadow pass draws the same range via `shadowExtras`.
 - **Shadows**: `renderer.renderShadowPass` renders the city chunks (and the
