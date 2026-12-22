@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build arabic-city-driver/textures.js from the photos in textures/source/.
+"""Build textures.js from the photos in textures/source/.
 
 The game embeds its textures as data URIs so that index.html still works when
 opened straight from disk (WebGL refuses to read file:// images otherwise).
@@ -9,8 +9,8 @@ white out, straightens the palm frond and derives a dry-frond variant. Swap any
 file in textures/source/ and re-run:
 
     pip install pillow numpy
-    python3 arabic-city-driver/tools/build_textures.py
-    python3 arabic-city-driver/tools/build_textures.py --preview /tmp/preview
+    python3 tools/build_textures.py
+    python3 tools/build_textures.py --preview /tmp/preview
 """
 import argparse
 import base64

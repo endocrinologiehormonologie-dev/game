@@ -10,10 +10,11 @@ Plain HTML, JavaScript and WebGL 2: no dependencies, no build step.
 ## Run
 
 Open `index.html` in a current Chrome, Edge, Firefox or Safari. Keep the folder
-together, because the page loads `textures.js` and `js/`. Or serve it:
+together, because the page loads `textures.js` and `js/`. Or serve it from
+inside the game folder:
 
 ```bash
-python3 -m http.server 8000 --directory arabic-city-driver
+python3 -m http.server 8000
 # then open http://localhost:8000
 ```
 
@@ -74,11 +75,12 @@ cash; your cash and best lap are saved in the browser.
 
 The palm frond and leafy canopy are supplied images; the round crown, bark,
 ground and facade images were AI-generated. To swap one, replace the file in
-`textures/source/` (foliage must be on a plain white background), then run:
+`textures/source/` (foliage must be on a plain white background), then run this
+from inside the game folder:
 
 ```bash
 pip install pillow numpy
-python3 arabic-city-driver/tools/build_textures.py
+python3 tools/build_textures.py
 ```
 
 A new frond image may need `FROND_TILT` adjusted at the top of the script.
