@@ -589,15 +589,27 @@ export function buildCar(opts = {}) {
     if (segRoof && q.ny > 0.35) return 'roof';
     return 'glass';
   };
+  const modern = !!opts.modern;
+  const obsidian = [0.065, 0.068, 0.078];
+  const roofPaint = modern ? obsidian : paint;
   const glassLoft = makeLoft(gRows, { i: 0, j: 0, dir: [1, 0, 0] });
   glassLoft.emit(MB, {
     color: (i, j, q) => {
       const k = glassKind(i, j, q);
       if (k === 'glass') return glass;
       if (k === 'basecoat') return trim;
-      return paint;
+      if (k === 'pillarB') return modern ? obsidian : paint;
+      // keep the narrow outer side rail in body paint on modern taxi so the
+      // panoramic black roof reads clearly framed like the 2026 reference
+      if (modern && k === 'roof' && Math.abs(q.nx) > 0.30) return paint;
+      return roofPaint;
     },
-    mat: (i, j, q) => (glassKind(i, j, q) === 'glass' ? MAT_CARGLASS : MAT_LIT),
+    mat: (i, j, q) => {
+      const k = glassKind(i, j, q);
+      if (k === 'glass') return MAT_CARGLASS;
+      if (modern && k === 'roof' && Math.abs(q.nx) <= 0.30) return MAT_CARGLASS;
+      return MAT_LIT;
+    },
   });
 
   // ------------------------------------------------------------ details
@@ -613,37 +625,86 @@ export function buildCar(opts = {}) {
   const noseMidY = (noseY0 + noseY1) / 2;
   const noseHW = hwAt(-1);
   const zF0 = -HL;
-  // grille: dark panel with three slim chrome slats
-  const grW = noseHW * 1.02, grH = noseH * 0.36;
-  MB.box(0, noseMidY + noseH * 0.02, zF0 + 0.020, grW, grH, 0.05, trim);
-  for (let k = -1; k <= 1; k++) {
-    MB.box(0, noseMidY + noseH * 0.02 + k * grH * 0.30, zF0 + 0.002, grW * 0.90, 0.012, 0.04, S.chrome ? chrome : [0.16, 0.16, 0.18]);
+  if (modern) {
+    // 2026 clean EV nose: no boxy upper grille, dark lower aero intake + splitter
+    // with vertical aero fins + triangular side air-curtain vents
+    const drl = [0.97, 0.99, 1.00];
+    // wide lower trapezoidal intake housing & splitter lip
+    MB.box(0, noseY0 + noseH * 0.14, zF0 + 0.028, noseHW * 1.18, noseH * 0.24, 0.06, obsidian);
+    MB.box(0, noseY0 + 0.018, zF0 - 0.012, noseHW * 1.56, 0.036, 0.14, obsidian);
+    // twin vertical aero intake fins inside the lower grille
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * noseHW * 0.24, noseY0 + noseH * 0.13, zF0 + 0.002, 0.032, noseH * 0.22, 0.055, obsidian, sgn * -0.18);
+      // side air-curtain dark sculpted intakes below the headlights
+      MB.box(sgn * noseHW * 0.78, noseY0 + noseH * 0.34, zF0 + 0.024, noseHW * 0.24, noseH * 0.30, 0.055, obsidian, sgn * 0.28);
+      MB.box(sgn * noseHW * 0.88, noseY0 + noseH * 0.22, zF0 + 0.048, noseHW * 0.16, 0.045, 0.06, obsidian, sgn * 0.65);
+    }
+    // sharp L-shaped / razor LED DRL headlight blades with dark recessed backing
+    for (const sgn of [-1, 1]) {
+      // recessed dark headlight bezel
+      MB.box(sgn * noseHW * 0.66, noseMidY + noseH * 0.30, zF0 + 0.020, noseHW * 0.50, 0.072, 0.045, obsidian, sgn * 0.20);
+      // upper razor horizontal DRL blade wrapping the corner
+      MB.box(sgn * noseHW * 0.64, noseMidY + noseH * 0.33, zF0 + 0.006, noseHW * 0.48, 0.026, 0.04, drl, sgn * 0.20, { mat: MAT_EMISSIVE });
+      // outer wrap blade
+      MB.box(sgn * noseHW * 0.89, noseMidY + noseH * 0.24, zF0 + 0.036, noseHW * 0.24, 0.022, 0.038, drl, sgn * 0.76, { mat: MAT_EMISSIVE });
+      // signature angled lower L-hook DRL slash
+      MB.box(sgn * noseHW * 0.58, noseMidY + noseH * 0.22, zF0 + 0.008, noseHW * 0.26, 0.020, 0.036, drl, sgn * -0.45, { mat: MAT_EMISSIVE });
+      // tiny corner amber indicator marker
+      MB.box(sgn * noseHW * 0.99, noseMidY + noseH * 0.24, zF0 + 0.074, 0.05, 0.032, 0.038, [1.0, 0.52, 0.10], sgn * 1.25, { mat: MAT_EMISSIVE });
+    }
+    // slim center license plate recess
+    MB.box(0, noseY0 + noseH * 0.36, zF0 + 0.006, 0.42, 0.082, 0.024, plate);
+  } else {
+    // grille: dark panel with three slim chrome slats
+    const grW = noseHW * 1.02, grH = noseH * 0.36;
+    MB.box(0, noseMidY + noseH * 0.02, zF0 + 0.020, grW, grH, 0.05, trim);
+    for (let k = -1; k <= 1; k++) {
+      MB.box(0, noseMidY + noseH * 0.02 + k * grH * 0.30, zF0 + 0.002, grW * 0.90, 0.012, 0.04, S.chrome ? chrome : [0.16, 0.16, 0.18]);
+    }
+    // headlights: slim LED blade + small inner lamp, wrapping the corner
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * noseHW * 0.62, noseMidY + noseH * 0.30, zF0 + 0.016, noseHW * 0.44, 0.038, 0.045, lampF, sgn * 0.18, { mat: MAT_EMISSIVE });
+      MB.box(sgn * noseHW * 0.86, noseMidY + noseH * 0.17, zF0 + 0.042, noseHW * 0.24, 0.024, 0.04, lampF, sgn * 0.72, { mat: MAT_EMISSIVE });
+      MB.box(sgn * noseHW * 0.99, noseMidY + noseH * 0.23, zF0 + 0.075, 0.055, 0.04, 0.04, [1.0, 0.52, 0.10], sgn * 1.25, { mat: MAT_EMISSIVE });
+    }
+    // plate + lower intake + splitter lip
+    MB.box(0, noseY0 + noseH * 0.26, zF0 + 0.004, 0.44, 0.095, 0.028, plate);
+    MB.box(0, noseY0 + noseH * 0.06, zF0 + 0.055, grW * 1.02, 0.07, 0.11, trim);
   }
-  // headlights: slim LED blade + small inner lamp, wrapping the corner
-  for (const sgn of [-1, 1]) {
-    MB.box(sgn * noseHW * 0.62, noseMidY + noseH * 0.30, zF0 + 0.016, noseHW * 0.44, 0.038, 0.045, lampF, sgn * 0.18, { mat: MAT_EMISSIVE });
-    MB.box(sgn * noseHW * 0.86, noseMidY + noseH * 0.17, zF0 + 0.042, noseHW * 0.24, 0.024, 0.04, lampF, sgn * 0.72, { mat: MAT_EMISSIVE });
-    MB.box(sgn * noseHW * 0.99, noseMidY + noseH * 0.23, zF0 + 0.075, 0.055, 0.04, 0.04, [1.0, 0.52, 0.10], sgn * 1.25, { mat: MAT_EMISSIVE });
-  }
-  // plate + lower intake + splitter lip
-  MB.box(0, noseY0 + noseH * 0.26, zF0 + 0.004, 0.44, 0.095, 0.028, plate);
-  MB.box(0, noseY0 + noseH * 0.06, zF0 + 0.055, grW * 1.02, 0.07, 0.11, trim);
 
   // ---- REAR fascia (flat designed end cap at z = +HL)
   const tailY0 = botAt(1), tailY1 = topAt(1), tailH = tailY1 - tailY0;
   const tailMidY = (tailY0 + tailY1) / 2;
   const tailHW = hwAt(1);
   const zR0 = HL;
-  // full-width LED light bar + corner clusters
-  MB.box(0, tailMidY + tailH * 0.30, zR0 - 0.020, tailHW * 1.50, 0.052, 0.06, lampR, 0, { mat: MAT_EMISSIVE });
-  for (const sgn of [-1, 1]) {
-    MB.box(sgn * tailHW * 0.70, tailMidY + tailH * 0.24, zR0 - 0.022, tailHW * 0.34, 0.12, 0.06, lampR, sgn * -0.30, { mat: MAT_EMISSIVE });
+  if (modern) {
+    // 2026 razor-thin full-width horizontal LED tail light bar inside smoked bezel
+    MB.box(0, tailMidY + tailH * 0.31, zR0 - 0.018, tailHW * 1.66, 0.068, 0.052, obsidian);
+    MB.box(0, tailMidY + tailH * 0.31, zR0 - 0.006, tailHW * 1.62, 0.024, 0.04, [1.0, 0.08, 0.06], 0, { mat: MAT_EMISSIVE });
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * tailHW * 0.74, tailMidY + tailH * 0.30, zR0 - 0.010, tailHW * 0.26, 0.048, 0.044, [1.0, 0.06, 0.05], sgn * -0.26, { mat: MAT_EMISSIVE });
+      // subtle side rear bumper vent slashes
+      MB.box(sgn * tailHW * 0.84, tailY0 + tailH * 0.46, zR0 - 0.028, 0.028, tailH * 0.22, 0.04, obsidian, sgn * -0.35);
+    }
+    // sculpted dark rear diffuser with 4 vertical aero fins
+    MB.box(0, tailY0 + 0.085, zR0 - 0.042, tailHW * 1.56, 0.165, 0.12, obsidian);
+    for (const fx of [-0.48, -0.18, 0.18, 0.48]) {
+      MB.box(fx * tailHW, tailY0 + 0.072, zR0 - 0.008, 0.032, 0.145, 0.09, [0.11, 0.115, 0.13]);
+    }
+    // dark license plate recess
+    MB.box(0, tailY0 + tailH * 0.22, zR0 - 0.006, 0.44, 0.092, 0.026, [0.12, 0.125, 0.14]);
+  } else {
+    // full-width LED light bar + corner clusters
+    MB.box(0, tailMidY + tailH * 0.30, zR0 - 0.020, tailHW * 1.50, 0.052, 0.06, lampR, 0, { mat: MAT_EMISSIVE });
+    for (const sgn of [-1, 1]) {
+      MB.box(sgn * tailHW * 0.70, tailMidY + tailH * 0.24, zR0 - 0.022, tailHW * 0.34, 0.12, 0.06, lampR, sgn * -0.30, { mat: MAT_EMISSIVE });
+    }
+    // plate + diffuser + exhausts + chrome trim
+    MB.box(0, tailY0 + tailH * 0.34, zR0 - 0.008, 0.44, 0.095, 0.028, plate);
+    MB.box(0, tailY0 + 0.055, zR0 - 0.045, tailHW * 1.30, 0.095, 0.10, trim);
+    for (const sgn of [-1, 1]) MB.box(sgn * tailHW * 0.46, tailY0 + 0.06, zR0 - 0.05, 0.10, 0.05, 0.08, chrome);
+    if (S.chrome) MB.box(0, tailMidY + tailH * 0.40, zR0 - 0.008, tailHW * 1.34, 0.018, 0.04, chrome);
   }
-  // plate + diffuser + exhausts + chrome trim
-  MB.box(0, tailY0 + tailH * 0.34, zR0 - 0.008, 0.44, 0.095, 0.028, plate);
-  MB.box(0, tailY0 + 0.055, zR0 - 0.045, tailHW * 1.30, 0.095, 0.10, trim);
-  for (const sgn of [-1, 1]) MB.box(sgn * tailHW * 0.46, tailY0 + 0.06, zR0 - 0.05, 0.10, 0.05, 0.08, chrome);
-  if (S.chrome) MB.box(0, tailMidY + tailH * 0.40, zR0 - 0.008, tailHW * 1.34, 0.018, 0.04, chrome);
 
   // ---- mirrors (anchored on the door skin at the beltline)
   const mirrorT = glassFrontT + 0.07;
@@ -651,9 +712,9 @@ export function buildCar(opts = {}) {
   const mirrorSideX = surfaceX(mirrorT, mirrorY);
   for (const s of [-1, 1]) {
     const mx = s * (mirrorSideX + 0.085);
-    MB.box(mx, mirrorY + 0.075, mirrorT * HL, 0.14, 0.07, 0.08, paint);
-    MB.box(s * (mirrorSideX + 0.015), mirrorY + 0.035, mirrorT * HL, 0.07, 0.035, 0.045, trim);
-    MB.box(mx - s * 0.008, mirrorY + 0.075, mirrorT * HL + 0.042, 0.11, 0.055, 0.012, glass);
+    MB.box(mx, mirrorY + 0.075, mirrorT * HL, 0.14, 0.065, 0.082, modern ? obsidian : paint);
+    MB.box(s * (mirrorSideX + 0.015), mirrorY + 0.035, mirrorT * HL, 0.07, 0.032, 0.045, obsidian);
+    MB.box(mx - s * 0.008, mirrorY + 0.075, mirrorT * HL + 0.042, 0.11, 0.052, 0.012, glass);
   }
 
   // ---- beltline strip + rocker skirt + door handles following the skin
@@ -669,30 +730,39 @@ export function buildCar(opts = {}) {
       for (const s of [-1, 1]) MB.box(s * (x - thick * 0.35), y, (z0 + z1) / 2, thick, height, Math.abs(z1 - z0) + 0.015, col, s > 0 ? -yaw : yaw);
     }
   };
-  strip(-0.055, 0.028, 0.020, S.chrome ? chrome : trim, glassFrontT + 0.02, glassRearT - 0.02, 6);
+  strip(-0.055, 0.028, 0.020, modern ? obsidian : (S.chrome ? chrome : trim), glassFrontT + 0.02, glassRearT - 0.02, 6);
   const zRock0 = zF + Rarch + 0.02, zRock1 = zR - Rarch - 0.02;
   for (let k = 0; k < 5; k++) {
     const z0 = mix(zRock0, zRock1, k / 5), z1 = mix(zRock0, zRock1, (k + 1) / 5);
     const zm = (z0 + z1) / 2, tm = zm / HL;
-    const y = botAt(tm) + 0.075;
+    const y = botAt(tm) + (modern ? 0.055 : 0.075);
     const x = surfaceX(tm, y);
-    for (const s of [-1, 1]) MB.box(s * (x - 0.012), y, zm, 0.05, 0.10, Math.abs(z1 - z0) + 0.015, trim);
+    for (const s of [-1, 1]) MB.box(s * (x - 0.008), y, zm, modern ? 0.068 : 0.05, modern ? 0.115 : 0.10, Math.abs(z1 - z0) + 0.015, modern ? obsidian : trim);
   }
   const handleTs = S.bPillars.map((bt) => bt - 0.085).concat([glassRearT - 0.085]);
   for (const ht of handleTs) {
     const y = topAt(ht) - 0.115;
     const x = surfaceX(ht, y);
-    for (const s of [-1, 1]) MB.box(s * (x + 0.004), y, ht * HL, 0.03, 0.036, 0.18, S.chrome ? chrome : trim);
+    for (const s of [-1, 1]) {
+      // flush dark door handles on modern 2026 taxi
+      MB.box(s * (x + (modern ? 0.001 : 0.004)), y, ht * HL, modern ? 0.014 : 0.03, modern ? 0.026 : 0.036, modern ? 0.19 : 0.18, modern ? obsidian : (S.chrome ? chrome : trim));
+    }
   }
 
   // ---- shark fin + spoiler + roof rails + taxi sign
   const finT = roofEndT - 0.10;
-  MB.spire(0, roofY - 0.005, finT * HL, 0.055, 0.13, paint, 4, Math.PI / 4);
-  if (S.spoiler) {
+  MB.spire(0, roofY - 0.005, finT * HL, 0.055, modern ? 0.11 : 0.13, modern ? obsidian : paint, 4, Math.PI / 4);
+  if (S.spoiler && !modern) {
     const sz = 0.985 * HL;
     const sy = topAt(0.985) + 0.115;
     MB.box(0, sy, sz - 0.10, tailHw * 1.58, 0.04, 0.22, paint);
     for (const s of [-1, 1]) MB.box(s * tailHw * 0.58, sy - 0.07, sz - 0.09, 0.045, 0.12, 0.14, trim);
+  } else if (S.spoiler && modern) {
+    // integrated sculpted body-color ducktail lip spoiler
+    const sz = 0.98 * HL;
+    const sy = topAt(0.98) + 0.035;
+    MB.box(0, sy, sz - 0.08, tailHw * 1.52, 0.045, 0.16, paint);
+    MB.box(0, sy + 0.022, sz - 0.04, tailHw * 1.48, 0.016, 0.08, obsidian);
   }
   if (S.rails) {
     const rx = roofHw * 0.74;
@@ -705,15 +775,18 @@ export function buildCar(opts = {}) {
   }
   const nameText = opts.name ? String(opts.name).toUpperCase() : '';
   if (opts.taxi && nameText) {
-    // ---- named taxi: big glowing roof sign reading the name + lettering on
+    // ---- named taxi: glowing roof sign reading the name + lettering on
     // the doors and tailgate (so the cab is recognisable from every angle)
-    const sw = 0.82, sh = 0.24, sd = 0.16;
+    const sw = modern ? 0.78 : 0.82;
+    const sh = modern ? 0.21 : 0.24;
+    const sd = modern ? 0.14 : 0.16;
     const zc = (0.5 * (roofStartT + roofEndT)) * HL;
-    const sy = roofY + 0.095 + sh / 2;
-    const frameCol = [0.10, 0.10, 0.115];
-    // lit box (white base so the black lettering reads against the glow) + dark frame
-    MB.box(0, roofY + 0.040, zc, sw * 0.80, 0.055, sd * 1.15, trim);            // foot
-    MB.box(0, sy, zc, sw, sh, sd, [1.0, 0.98, 0.92], 0, { mat: MAT_EMISSIVE });  // lit panel
+    const sy = roofY + (modern ? 0.068 : 0.095) + sh / 2;
+    const frameCol = modern ? obsidian : [0.10, 0.10, 0.115];
+    const signGlow = modern ? [1.0, 0.90, 0.42] : [1.0, 0.98, 0.92];
+    // low-profile aero base + lit panel + dark bezel frame
+    MB.box(0, roofY + (modern ? 0.025 : 0.040), zc, sw * (modern ? 0.96 : 0.80), modern ? 0.052 : 0.055, sd * (modern ? 1.55 : 1.15), frameCol);
+    MB.box(0, sy, zc, sw, sh, sd, signGlow, 0, { mat: MAT_EMISSIVE });
     // name on both faces of the sign, in unlit ink (emissive material 3 so it
     // stays crisp black rather than picking up the warm sign tint). Text reads
     // left→right for a viewer facing the panel: +u → +X on the +Z face and
@@ -730,46 +803,95 @@ export function buildCar(opts = {}) {
       cell: sCell, col: ink, mat: MAT_EMISSIVE,
       map: (u, v) => [sW / 2 - u, sBase + v, zc - sd / 2 - 0.008], normal: [0, 0, -1],
     });
-    // side trims of the sign (after the lettering so nothing overlaps)
-    for (const s of [-1, 1]) MB.box(s * (sw / 2 + 0.016), sy, zc, 0.032, sh, sd + 0.04, frameCol);
-    MB.box(0, sy + sh / 2 + 0.014, zc, sw + 0.06, 0.028, sd + 0.04, frameCol);
-    MB.box(0, sy - sh / 2 - 0.014, zc, sw + 0.06, 0.028, sd + 0.04, frameCol);
+    // side trims / aero bezel of the sign
+    for (const s of [-1, 1]) MB.box(s * (sw / 2 + 0.018), sy, zc, 0.036, sh + 0.01, sd + 0.045, frameCol);
+    MB.box(0, sy + sh / 2 + 0.014, zc, sw + 0.072, 0.028, sd + 0.045, frameCol);
+    MB.box(0, sy - sh / 2 - 0.014, zc, sw + 0.072, 0.028, sd + 0.045, frameCol);
+    if (modern) {
+      // slim obsidian aero top cap finishing the bezel
+      MB.box(0, sy + sh / 2 + 0.030, zc, sw + 0.04, 0.012, sd + 0.02, frameCol);
+    }
     // ---- tailgate lettering between the plate and the tail light bar
-    const rH = tailH * 0.22;
+    const rH = modern ? tailH * 0.16 : tailH * 0.22;
     const rCell = rH / 7;
     const rW = letteringWidth(nameText, rCell);
-    const rBase = tailY0 + tailH * 0.50;
+    const rBase = modern ? (tailMidY + tailH * 0.09) : (tailY0 + tailH * 0.50);
     emitLettering(MB, nameText, {
       cell: rCell,
       map: (u, v) => [-rW / 2 + u, rBase + v, zR0 + 0.013], normal: [0, 0, 1],
     });
-    // ---- door lettering on both flanks, wrapped onto the body skin
-    const dCell = 0.27 / 7;
-    const dW = letteringWidth(nameText, dCell);
-    const dBand0 = zF + Rarch + 0.16, dBand1 = zR - Rarch - 0.16;
-    const dMid = (dBand0 + dBand1) / 2;
-    const dBandH = Math.min(dBand1 - dBand0 - 0.1, dW);
-    // shrink the lettering if the door band is too short for it
-    const cell2 = Math.min(dCell, (dBandH / dW) * dCell * 1.0);
-    const dW2 = letteringWidth(nameText, cell2);
-    const dBase = (() => {
-      const y0 = botAt(0), y1 = topAt(0);
-      return y0 + (y1 - y0) * 0.40;
-    })();
-    // +X flank: viewer's left is +Z (reading runs toward −Z);
-    // −X flank: viewer's left is −Z (reading runs toward +Z).
-    for (const s of [-1, 1]) {
-      const zStart = dMid + s * (dW2 / 2);
-      emitLettering(MB, nameText, {
-        cell: cell2,
-        normal: [s, 0, 0],
-        map: (u, v) => {
-          const z = zStart - s * u;
-          const y = dBase + v;
-          const x = surfaceX(clamp(z / HL, -1, 1), clamp(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.016;
-          return [s * x, y, z];
-        },
-      });
+    // ---- door lettering + (modern) black/yellow micro-checker taxi accent stripe
+    const dBand0 = zF + Rarch + 0.14, dBand1 = zR - Rarch - 0.14;
+    if (modern) {
+      const yBase = botAt(0) + 0.165;
+      // thin solid black base stripe across lower doors
+      const sqN = 18;
+      const zStep = (dBand1 - dBand0) / sqN;
+      for (const s of [-1, 1]) {
+        // small black accent line behind FADI lettering
+        for (let k = 0; k < sqN; k++) {
+          const z0 = dBand0 + k * zStep;
+          const zm = z0 + zStep * 0.5;
+          const tM = clamp(zm / HL, -1, 1);
+          const xM = surfaceX(tM, yBase) + 0.011;
+          // 2-row micro-checkerboard toward the rear, matching reference photo
+          if (k >= 6) {
+            for (let row = 0; row < 2; row++) {
+              const isBlack = (k + row) % 2 === 0;
+              if (!isBlack) continue;
+              const yr = yBase + row * 0.044;
+              const xr = surfaceX(tM, yr) + 0.011;
+              MB.box(s * xr, yr, zm, 0.012, 0.042, zStep * 0.96, obsidian);
+            }
+          } else if (k >= 4) {
+            MB.box(s * xM, yBase + 0.022, zm, 0.012, 0.084, zStep * 0.96, obsidian);
+          }
+        }
+      }
+      // compact "FADI" lettering forward of the checker stripe
+      const dCell = 0.16 / 7;
+      const dW = letteringWidth(nameText, dCell);
+      const dMid = dBand0 + dW * 0.42;
+      const dBase = yBase - 0.012;
+      for (const s of [-1, 1]) {
+        const zStart = dMid + s * (dW / 2);
+        emitLettering(MB, nameText, {
+          cell: dCell,
+          normal: [s, 0, 0],
+          map: (u, v) => {
+            const z = zStart - s * u;
+            const y = dBase + v;
+            const x = surfaceX(clamp(z / HL, -1, 1), clamp(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.015;
+            return [s * x, y, z];
+          },
+        });
+      }
+    } else {
+      const dCell = 0.27 / 7;
+      const dW = letteringWidth(nameText, dCell);
+      const dMid = (dBand0 + dBand1) / 2;
+      const dBandH = Math.min(dBand1 - dBand0 - 0.1, dW);
+      const cell2 = Math.min(dCell, (dBandH / dW) * dCell * 1.0);
+      const dW2 = letteringWidth(nameText, cell2);
+      const dBase = (() => {
+        const y0 = botAt(0), y1 = topAt(0);
+        return y0 + (y1 - y0) * 0.40;
+      })();
+      // +X flank: viewer's left is +Z (reading runs toward −Z);
+      // −X flank: viewer's left is −Z (reading runs toward +Z).
+      for (const s of [-1, 1]) {
+        const zStart = dMid + s * (dW2 / 2);
+        emitLettering(MB, nameText, {
+          cell: cell2,
+          normal: [s, 0, 0],
+          map: (u, v) => {
+            const z = zStart - s * u;
+            const y = dBase + v;
+            const x = surfaceX(clamp(z / HL, -1, 1), clamp(y, botAt(z / HL) + 0.02, topAt(z / HL) - 0.02)) + 0.016;
+            return [s * x, y, z];
+          },
+        });
+      }
     }
   } else if (opts.taxi) {
     MB.box(0, roofY + 0.105, 0.06 * HL, 0.58, 0.17, 0.20, [1.0, 0.84, 0.25], 0, { mat: MAT_EMISSIVE });
@@ -866,15 +988,16 @@ export function buildWheel(r, width, opts = {}) {
   const rimDark = [0.17, 0.18, 0.20];
   const hub = [0.86, 0.87, 0.89];
   const S = lod ? 14 : 20, hw = width / 2;
-  const R = r, rimR = r * 0.66, hubR = r * 0.19;
+  const modern = !!opts.modern;
+  const R = r, rimR = r * (modern ? 0.72 : 0.66), hubR = r * 0.19;
 
   // --- tyre: lathe of a chamfered profile around the X axis
   const prof = [
     [-hw, rimR],
-    [-hw, R * 0.87],
-    [-hw * 0.84, R * 0.99],
-    [hw * 0.84, R * 0.99],
-    [hw, R * 0.87],
+    [-hw, R * (modern ? 0.90 : 0.87)],
+    [-hw * (modern ? 0.88 : 0.84), R * 0.99],
+    [hw * (modern ? 0.88 : 0.84), R * 0.99],
+    [hw, R * (modern ? 0.90 : 0.87)],
     [hw, rimR],
   ];
   for (let p = 0; p < prof.length - 1; p++) {
@@ -902,24 +1025,61 @@ export function buildWheel(r, width, opts = {}) {
     const xr = s * (hw - 0.012);
     const n = [s, 0, 0];
     ringDisc(mb, xr, s * 0.02, rimR, rimR * 0.90, rimDark, n, S);
-    ringDisc(mb, xr, s * 0.032, rimR * 1.0, rimR * 0.85, rim, n, S);
-    disc(mb, xr - s * 0.03, rimR * 0.86, rimDark, n, S);
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2 + 0.2;
-      const halfW = 0.13;
-      const ca = Math.cos(a), sa = Math.sin(a);
-      const y0 = ca * hubR * 0.9, z0 = sa * hubR * 0.9;
-      const y1 = ca * rimR * 0.86, z1 = sa * rimR * 0.86;
-      const py = -sa * rimR * halfW, pz = ca * rimR * halfW;
-      const xf = xr + s * 0.022;
-      const A = [xf, y0 + py * 0.42, z0 + pz * 0.42];
-      const B = [xf, y1 + py, z1 + pz];
-      const C = [xf, y1 - py, z1 - pz];
-      const D = [xf, y0 - py * 0.42, z0 - pz * 0.42];
-      quadSmooth(mb, A, B, C, D, n, n, n, n, n, rim, MAT_LIT);
+    ringDisc(mb, xr, s * 0.032, rimR * 1.0, rimR * (modern ? 0.89 : 0.85), modern ? [0.84, 0.86, 0.90] : rim, n, S);
+    disc(mb, xr - s * 0.03, rimR * (modern ? 0.90 : 0.86), modern ? [0.08, 0.085, 0.095] : rimDark, n, S);
+    if (modern) {
+      // 5 swept two-tone diamond-cut turbine blades
+      for (let k = 0; k < 5; k++) {
+        const a0 = (k / 5) * Math.PI * 2;
+        const a1 = a0 + 0.34; // turbine twist angle
+        const c0 = Math.cos(a0), s0 = Math.sin(a0);
+        const c1 = Math.cos(a1), s1 = Math.sin(a1);
+        const w0 = rimR * 0.11, w1 = rimR * 0.21;
+        const y0 = c0 * hubR * 0.92, z0 = s0 * hubR * 0.92;
+        const y1 = c1 * rimR * 0.89, z1 = s1 * rimR * 0.89;
+        const py0 = -s0 * w0, pz0 = c0 * w0;
+        const py1 = -s1 * w1, pz1 = c1 * w1;
+        const xf = xr + s * 0.026;
+        // bright diamond-cut blade face
+        quadSmooth(
+          mb,
+          [xf, y0 + py0 * 0.35, z0 + pz0 * 0.35],
+          [xf, y1 + py1, z1 + pz1],
+          [xf, y1 - py1 * 0.2, z1 - pz1 * 0.2],
+          [xf, y0 - py0 * 0.35, z0 - pz0 * 0.35],
+          n, n, n, n, n, [0.88, 0.90, 0.93], MAT_LIT,
+        );
+        // dark aero secondary fin beside each blade
+        quadSmooth(
+          mb,
+          [xf - s * 0.006, y0 - py0 * 0.35, z0 - pz0 * 0.35],
+          [xf - s * 0.006, y1 - py1 * 0.2, z1 - pz1 * 0.2],
+          [xf - s * 0.006, y1 - py1 * 1.15, z1 - pz1 * 1.15],
+          [xf - s * 0.006, y0 - py0 * 1.1, z0 - pz0 * 1.1],
+          n, n, n, n, n, [0.20, 0.22, 0.25], MAT_LIT,
+        );
+      }
+      disc(mb, xr + s * 0.032, hubR, [0.10, 0.11, 0.13], n, 10);
+      disc(mb, xr + s * 0.039, hubR * 0.56, [0.86, 0.88, 0.91], n, 10);
+      disc(mb, xr + s * 0.043, hubR * 0.26, [0.10, 0.11, 0.13], n, 8);
+    } else {
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.2;
+        const halfW = 0.13;
+        const ca = Math.cos(a), sa = Math.sin(a);
+        const y0 = ca * hubR * 0.9, z0 = sa * hubR * 0.9;
+        const y1 = ca * rimR * 0.86, z1 = sa * rimR * 0.86;
+        const py = -sa * rimR * halfW, pz = ca * rimR * halfW;
+        const xf = xr + s * 0.022;
+        const A = [xf, y0 + py * 0.42, z0 + pz * 0.42];
+        const B = [xf, y1 + py, z1 + pz];
+        const C = [xf, y1 - py, z1 - pz];
+        const D = [xf, y0 - py * 0.42, z0 - pz * 0.42];
+        quadSmooth(mb, A, B, C, D, n, n, n, n, n, rim, MAT_LIT);
+      }
+      disc(mb, xr + s * 0.03, hubR, hub, n, 10);
+      disc(mb, xr + s * 0.04, hubR * 0.42, rimDark, n, 8);
     }
-    disc(mb, xr + s * 0.03, hubR, hub, n, 10);
-    disc(mb, xr + s * 0.04, hubR * 0.42, rimDark, n, 8);
   }
   return { vertices: mb.buildVertexArray().slice() };
 }

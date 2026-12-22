@@ -846,6 +846,40 @@ await test('named taxi: roof sign + door/tailgate lettering, outward winding, ab
   // the default (unnamed) taxi stays a plain sign
   assert.ok(!base.vertices.some || true);
 });
+await test('modern 2026 taxi: aero sign, checker stripe, DRLs, turbine wheels, outward winding', () => {
+  const classic = carMesh.buildCar({ style: 'sport', color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi' });
+  const mod = carMesh.buildCar({ style: 'sport', color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi', modern: true });
+  assert.equal(mod.style, 'sport');
+  assert.ok(mod.vertices.length > classic.vertices.length, 'modern taxi adds aero, diffuser & checker geometry');
+  const v = mod.vertices;
+  let ink = 0, bad = 0, yellow = 0, glass = 0, maxY = -9, roofTop = -9, signAbove = -9;
+  for (let i = 0; i + 2 < v.length / 12; i += 3) {
+    const o = i * 12, r = v[o + 6], g = v[o + 7], b = v[o + 8], m = v[o + 11];
+    if (m === 0 && r > 0.9 && g > 0.7 && b < 0.25) yellow++;
+    if (m === carMesh.MAT_CARGLASS) glass++;
+    const isInk = (m === 3 && r < 0.2 && g < 0.2) || (m === 0 && Math.abs(r - 0.09) < 0.012 && Math.abs(g - 0.085) < 0.012 && Math.abs(b - 0.08) < 0.012);
+    if (isInk) {
+      ink++;
+      const A = [v[o], v[o + 1], v[o + 2]], B = [v[o + 12], v[o + 13], v[o + 14]], C = [v[o + 24], v[o + 25], v[o + 26]];
+      const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], w = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const nl = Math.hypot(n[0], n[1], n[2]) || 1;
+      if ((n[0] * v[o + 3] + n[1] * v[o + 4] + n[2] * v[o + 5]) / nl <= 0) bad++;
+      maxY = Math.max(maxY, A[1], B[1], C[1]);
+    }
+    if (m === 0 && !isInk && r > 0.7 && Math.abs(v[o]) < 0.9 && Math.abs(v[o + 2]) < mod.spec.L * 0.25) roofTop = Math.max(roofTop, v[o + 1]);
+    if (m === 3 && r > 0.8) signAbove = Math.max(signAbove, v[o + 1]);
+  }
+  assert.ok(yellow > 1000, 'yellow paint triangles=' + yellow);
+  assert.ok(glass > 200, 'panoramic roof & cabin glass triangles=' + glass);
+  assert.ok(ink >= 350, 'ink triangles=' + ink);
+  assert.equal(bad, 0, 'all lettering faces outward (CCW)');
+  assert.ok(maxY > 1.45 && maxY < 1.85, 'aero sign sits on roof: ' + maxY);
+  assert.ok(signAbove > 1.4 && roofTop > 1.2 && roofTop < maxY, `roof=${roofTop} sign=${maxY} glow=${signAbove}`);
+  const mw = carMesh.buildWheel(mod.spec.wheelR, mod.spec.wheelW, { modern: true });
+  const cw = carMesh.buildWheel(mod.spec.wheelR, mod.spec.wheelW);
+  assert.ok(mw.vertices.length > cw.vertices.length, 'turbine wheel has dual-tone aero fins');
+});
 await test('particle pool spawns, ages, dies and packs 8 floats per particle', () => {
   const p = new models.Particles(10);
   p.spawn(0, 1, 0, 1, 0, 0, 0.5, 1, [1, 1, 1, 1]);

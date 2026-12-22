@@ -71,10 +71,11 @@ function boot() {
 
   // ---- models (smooth lofted cars — see render/car_mesh.js)
   const PLAYER_STYLE = 'sport';
-  // the player drives Fadi's yellow taxi: roof sign, door + tailgate lettering
-  const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi' });
+  // the player drives Fadi's modern 2026 yellow taxi: black panoramic roof,
+  // L-shaped DRLs, aero splitter/diffuser, checker stripe, aero roof sign & turbine wheels
+  const playerModel = buildCar({ style: PLAYER_STYLE, color: [0.97, 0.79, 0.13], taxi: true, name: 'Fadi', modern: true });
   renderer.uploadMesh('player', playerModel.vertices);
-  const wheelM = buildWheel(playerModel.spec.wheelR, playerModel.spec.wheelW);
+  const wheelM = buildWheel(playerModel.spec.wheelR, playerModel.spec.wheelW, { modern: true });
   renderer.uploadMesh('wheel', wheelM.vertices);
   const gateM = buildGateModel(14, 7.2);
   renderer.uploadMesh('gate', gateM.vertices);
