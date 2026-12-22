@@ -1,15 +1,16 @@
 # SAHRA CITY DRIVER — سائق مدينة الصحراء
 
-A browser driving mini-game set in a walled desert city: souk streets, a golden
-mosque, palm courtyards and ring-road traffic. Pass the checkpoints in order
-and set a best lap — or just cruise in free roam.
+A browser driving game in a GTA-style city. Take the yellow taxi down palm-lined
+Sahra Boulevard, past downtown towers, shop streets, the golden mosque, the
+ocean drive and the hills with the SAHRA sign. Race the checkpoint route for a
+best lap, or cruise in free roam.
 
-Single self-contained file, no dependencies, no build step.
+Plain HTML, JavaScript and WebGL 2: no dependencies, no build step.
 
 ## Run
 
-Open `index.html` in any WebGL 2-capable browser (Chrome, Edge, Firefox,
-Safari 15+). Or serve the folder:
+Open `index.html` in a current Chrome, Edge, Firefox or Safari. Keep the folder
+together, because the page loads `textures.js` and `js/`. Or serve it:
 
 ```bash
 python3 -m http.server 8000 --directory arabic-city-driver
@@ -20,30 +21,64 @@ python3 -m http.server 8000 --directory arabic-city-driver
 
 | Input | Action |
 |---|---|
-| W / S | Accelerate / brake & reverse |
+| W / S (or arrows) | Accelerate / brake and reverse |
 | A / D | Steer |
 | Space | Handbrake (drift) |
-| C | Camera: chase / hood / orbit |
-| R | Reset car to the nearest street |
+| Shift | Boost |
+| C / V | Camera: near, far, hood, aerial |
+| Mouse drag / B | Look around / look back |
+| E | Horn |
+| R | Reset the car onto the nearest road |
 | T | Time trial ⇄ free roam |
-| M | Mute engine sound |
-| Esc | Pause menu |
+| M | Mute |
+| H | Show or hide the help box |
+| Esc / P | Pause menu (graphics quality, sound, mode) |
 
-## Features
+## What's in the city
 
-- Procedurally generated medina: ~300 sandstone buildings with windows,
-  a central mosque with golden dome and minarets, souk stalls with colored
-  awnings, palm parks, street markings and sidewalks.
-- Arcade car physics with grip/drift model, building collisions and
-  ambient traffic on the street grid.
-- Checkpoint time trial with lap timer, persistent best lap
-  (localStorage), and a driver-facing checkpoint arrow.
-- North-up minimap with traffic, chase/hood/orbit cameras, distance fog,
-  and a WebAudio engine hum.
+- **Trees from image textures.** Date, tall and fan palms built from a
+  palm-frond image, leafy and round street trees from canopy images, shrubs and
+  agaves, all with bark-textured trunks, wind sway, sunlight through the leaves
+  and shadows.
+- **Map.** A 9 × 10 block grid with a planted boulevard, a wide cross avenue,
+  glass towers downtown, shop streets with awnings and English/Arabic signs,
+  Spanish-style houses, parks, parking lots, a gas station, a mosque, a beach
+  and ocean, and hills.
+- **Street life.** Cars and buses that drive on the right and stop at traffic
+  lights, pedestrians who jump out of the way, parked cars, street lamps,
+  benches, hydrants and bus stops.
+- **GTA-style view.** Low chase camera, golden-hour sun with shadows, haze,
+  bloom and speed blur. The radar shows a GPS route and north marker, with
+  bars for car condition, boost and drift, plus cash and street names.
 
-## Implementation notes
+The time trial has 8 checkpoints. Checkpoints, laps, best laps and drifts earn
+cash; your cash and best lap are saved in the browser.
 
-Everything lives in `index.html` (~700 lines): a minimal WebGL 2 renderer
-(one shader pair, interleaved position/normal/color buffers, one static
-draw call for the whole city), hand-rolled mat4 math, and baked geometry
-generated at load. No external assets, fonts, or libraries.
+## Files
+
+| Path | Contents |
+|---|---|
+| `index.html` | Page, HUD and menus |
+| `js/world.js` | City generator |
+| `js/renderer.js` | WebGL 2 renderer: textures, shadows, sky, post-processing |
+| `js/props.js` | Tree and street-furniture meshes |
+| `js/vehicles.js` | Cars, pedestrians, traffic |
+| `js/game.js` | Physics, camera, modes, input |
+| `js/hud.js`, `js/audio.js` | Radar and HUD; synthesised sound |
+| `js/canvas-textures.js` | Shop fronts, signs and decals drawn at load |
+| `js/math.js`, `js/geometry.js` | Vector/matrix math and mesh building |
+| `textures.js` | Photo textures embedded as data URIs (generated) |
+| `textures/source/`, `tools/build_textures.py` | Source images and the script that builds `textures.js` |
+
+## Changing the tree images
+
+The palm frond and leafy canopy are supplied images; the round crown, bark,
+ground and facade images were AI-generated. To swap one, replace the file in
+`textures/source/` (foliage must be on a plain white background), then run:
+
+```bash
+pip install pillow numpy
+python3 arabic-city-driver/tools/build_textures.py
+```
+
+A new frond image may need `FROND_TILT` adjusted at the top of the script.

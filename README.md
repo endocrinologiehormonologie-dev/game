@@ -12,9 +12,10 @@ feature/incomplete list.
 
 ## Bonus: Sahra City Driver (browser mini-game)
 
-`arabic-city-driver/index.html` is a standalone WebGL 2 driving game set in a
-procedural Arabic desert city — no Godot, no dependencies. Open the file in a
-browser, or see `arabic-city-driver/README.md`.
+`arabic-city-driver/` is a WebGL 2 driving game with a GTA-style city: a yellow
+taxi, a palm-lined boulevard, a downtown skyline and an ocean drive. No Godot,
+no dependencies, no build step. Open `index.html` in a browser (keep the folder
+together), or see `arabic-city-driver/README.md`.
 
 ---
 
